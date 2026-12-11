@@ -745,7 +745,7 @@ function createApp(db, opts = {}) {
       const ext = path.extname(file);
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' || p === '/sw.js' ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': 'no-cache',
       });
       res.end(data);
     });
