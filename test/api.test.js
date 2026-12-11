@@ -170,3 +170,13 @@ test('plukkeprodukter: syltebær i kg og nytt produkt (tomat)', async () => {
   const onlyTom = await jorn('GET', `/api/reports/picking?from=2027-06-01&to=2027-06-30&item_id=${tom.body.item.id}`);
   assert.equal(onlyTom.body.total_kg, 12);
 });
+
+test('admin kan sette bestemt startpassord', async () => {
+  const jorn = await client('jorn@example.no');
+  const kari = db.prepare("SELECT id FROM users WHERE email = 'kari@example.no'").get();
+  assert.equal((await jorn('POST', `/api/users/${kari.id}/reset-password`, { password: 'kort' })).body.error, 'password_too_short');
+  const r = await jorn('POST', `/api/users/${kari.id}/reset-password`, { password: 'Toppe123' });
+  assert.equal(r.body.temp_password, 'Toppe123');
+  const login = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: 'kari@example.no', password: 'Toppe123' }) });
+  assert.equal((await login.json()).user.must_change_password, true);
+});

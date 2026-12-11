@@ -498,7 +498,10 @@ function createApp(db, opts = {}) {
   route('POST', '/api/users/:id/reset-password', async (ctx) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(ctx.params.id));
     if (!u) throw new HttpError(404, 'not_found');
-    const tempPassword = auth.randomPassword();
+    // Admin kan velge et bestemt startpassord (minst 8 tegn); ellers lages et tilfeldig.
+    const chosen = ctx.body && ctx.body.password ? String(ctx.body.password) : null;
+    if (chosen && chosen.length < 8) throw bad('password_too_short');
+    const tempPassword = chosen || auth.randomPassword();
     db.prepare('UPDATE users SET pass_hash = ?, must_change_password = 1 WHERE id = ?').run(auth.hashPassword(tempPassword), u.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
     audit(ctx.user, 'user', u.id, 'reset_password', null, null);
