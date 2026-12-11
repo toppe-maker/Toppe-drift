@@ -464,7 +464,7 @@
         ['/api/samples?format=csv', `${t('samples')} (CSV)`],
         ['/api/deliveries?format=csv', `${t('goods_receipt')} (CSV)`],
       ]),
-      ...(isAdmin() ? sec(t('admin_setup'), [
+      ...(isAdmin() ? sec(t('setup_head'), [
         ['#/admin/ansatte', t('admin_users')],
         ['#/admin/oppsett', t('admin_setup')],
         ['#/admin/omrader', t('areas_admin')],
