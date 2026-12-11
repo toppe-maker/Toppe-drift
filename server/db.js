@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { SCHEMA2, seed2 } = require('./schema2');
+const { SCHEMA3, seed3 } = require('./mottak');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS companies (
@@ -171,6 +172,11 @@ function migrate(db) {
   const straw = db.prepare("SELECT id FROM pick_items WHERE unit = 'kurv' ORDER BY sort, id LIMIT 1").get();
   if (straw) db.prepare('UPDATE picks SET item_id = ? WHERE item_id IS NULL').run(straw.id);
   db.exec('UPDATE picks SET kg = baskets * basket_grams / 1000.0 WHERE kg IS NULL');
+  // Fase 2b: flere kar per gjødselregistrering, flere filer per gjødselplan.
+  const fcols = db.prepare('PRAGMA table_info(fert_log)').all().map((c) => c.name);
+  if (!fcols.includes('item_ids')) db.exec('ALTER TABLE fert_log ADD COLUMN item_ids TEXT');
+  const plcols = db.prepare('PRAGMA table_info(fert_plans)').all().map((c) => c.name);
+  if (!plcols.includes('file_ids')) db.exec('ALTER TABLE fert_plans ADD COLUMN file_ids TEXT');
 }
 
 function open(file) {
@@ -179,9 +185,11 @@ function open(file) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   db.exec(SCHEMA2);
+  db.exec(SCHEMA3);
   migrate(db);
   seedBase(db);
   seed2(db);
+  seed3(db);
   return db;
 }
 

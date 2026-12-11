@@ -184,3 +184,14 @@ details summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 h2 .badge, h1 .badge { vertical-align: middle; font-size: .75rem; }
 @media (min-width: 700px) { .tiles { grid-template-columns: repeat(4, 1fr); } .valgrid { grid-template-columns: repeat(6, 1fr); } }
 .recipe:empty { display: none; }
+
+/* Fase 2b: varemottak og planvisning */
+.dline { border-left: 4px solid transparent; padding-left: 10px; }
+.dline.done-ok { border-left-color: var(--green); }
+.dline.missing { border-left-color: var(--red); background: var(--red-light); }
+.dline .choices { margin: 8px 0; }
+.big-num { font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
+.planimgs { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.planimg { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #fff; display: block; }
+.keybox { display: block; word-break: break-all; padding: 10px; background: #fff; border-radius: 8px; border: 1px solid var(--line); margin: 8px 0; font-size: .9rem; user-select: all; }
+a.row.plain { color: inherit; text-decoration: none; }

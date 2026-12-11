@@ -40,7 +40,7 @@ test.after(() => server.close());
 test('startdata: avdelinger, maler, gjødselplaner, preparater', () => {
   assert.equal(db.prepare("SELECT COUNT(*) n FROM areas WHERE kind = 'ute'").get().n, 13);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM form_templates WHERE kind = 'opplaering'").get().n, 4);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM form_templates WHERE kind = 'sjekkliste'").get().n, 5);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM form_templates WHERE kind = 'sjekkliste'").get().n, 6); // inkl. Varemottak
   assert.equal(db.prepare("SELECT COUNT(*) n FROM form_templates WHERE kind = 'avvik'").get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM fert_plans').get().n, 2);
   assert.ok(db.prepare('SELECT COUNT(*) n FROM products').get().n >= 4);

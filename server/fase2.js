@@ -153,9 +153,18 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
   });
 
   // ---------- Gjødselplaner og gjødseljournal ----------
-  const planWithItems = (p) => ({ ...p, items: db.prepare(
-    'SELECT i.*, a.name AS area_name, a.daa FROM fert_plan_items i LEFT JOIN areas a ON a.id = i.area_id WHERE i.plan_id = ? ORDER BY i.sort, i.id'
-  ).all(p.id) });
+  // En plan kan ha flere filer (bilder av planen og PDF). file_id er den første, for bakoverkompatibilitet.
+  const planFileIds = (p) => {
+    let ids = [];
+    try { ids = JSON.parse(p.file_ids || '[]'); } catch { ids = []; }
+    if (p.file_id && !ids.includes(p.file_id)) ids.unshift(p.file_id);
+    return ids;
+  };
+  const planWithItems = (p) => ({ ...p, files: planFileIds(p).map((id) => db.prepare('SELECT id, name, mime FROM files WHERE id = ?').get(id)).filter(Boolean),
+    items: db.prepare(
+      'SELECT i.*, a.name AS area_name, a.daa FROM fert_plan_items i LEFT JOIN areas a ON a.id = i.area_id WHERE i.plan_id = ? ORDER BY i.sort, i.id'
+    ).all(p.id) });
+  const cleanFileIds = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((id) => fileExists(id)))].slice(0, 20);
   route('GET', '/api/fert-plans', async () => ({
     plans: db.prepare('SELECT p.*, f.name AS file_name FROM fert_plans p LEFT JOIN files f ON f.id = p.file_id ORDER BY p.active DESC, p.valid_from DESC, p.id DESC').all().map(planWithItems),
   }));
@@ -163,17 +172,21 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     const b = ctx.body;
     if (!str(b.name)) throw bad('invalid_name');
     if (!['stamlosning', 'ute'].includes(b.kind)) throw bad('invalid_kind');
-    const r = db.prepare('INSERT INTO fert_plans (name, kind, valid_from, valid_to, file_id) VALUES (?,?,?,?,?)')
-      .run(str(b.name, 200), b.kind, b.valid_from || null, b.valid_to || null, fileExists(b.file_id) ? Number(b.file_id) : null);
+    const fileIds = cleanFileIds(b.file_ids || (b.file_id ? [b.file_id] : []));
+    const r = db.prepare('INSERT INTO fert_plans (name, kind, valid_from, valid_to, file_id, file_ids) VALUES (?,?,?,?,?,?)')
+      .run(str(b.name, 200), b.kind, b.valid_from || null, b.valid_to || null, fileIds[0] || null, JSON.stringify(fileIds));
     return { plan: planWithItems(db.prepare('SELECT * FROM fert_plans WHERE id = ?').get(r.lastInsertRowid)) };
   }, { admin: true });
   route('PATCH', '/api/fert-plans/:id', async (ctx) => {
     const p = db.prepare('SELECT * FROM fert_plans WHERE id = ?').get(Number(ctx.params.id));
     if (!p) throw new HttpError(404, 'not_found');
     const b = ctx.body;
-    db.prepare('UPDATE fert_plans SET name = ?, valid_from = ?, valid_to = ?, file_id = ?, active = ? WHERE id = ?').run(
+    let fileIds = planFileIds(p);
+    if (b.file_ids !== undefined) fileIds = cleanFileIds(b.file_ids);
+    else if (b.file_id !== undefined && fileExists(b.file_id) && !fileIds.includes(Number(b.file_id))) fileIds.push(Number(b.file_id));
+    db.prepare('UPDATE fert_plans SET name = ?, valid_from = ?, valid_to = ?, file_id = ?, file_ids = ?, active = ? WHERE id = ?').run(
       str(b.name ?? p.name, 200), b.valid_from === undefined ? p.valid_from : (b.valid_from || null), b.valid_to === undefined ? p.valid_to : (b.valid_to || null),
-      b.file_id === undefined ? p.file_id : (fileExists(b.file_id) ? Number(b.file_id) : null), b.active === undefined ? p.active : (b.active ? 1 : 0), p.id);
+      fileIds[0] || null, JSON.stringify(fileIds), b.active === undefined ? p.active : (b.active ? 1 : 0), p.id);
     return { plan: planWithItems(db.prepare('SELECT * FROM fert_plans WHERE id = ?').get(p.id)) };
   }, { admin: true });
   route('POST', '/api/fert-plans/:id/items', async (ctx) => {
@@ -206,7 +219,13 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
      FROM fert_log l JOIN users u ON u.id = l.user_id LEFT JOIN areas a ON a.id = l.area_id
      LEFT JOIN fert_plan_items i ON i.id = l.plan_item_id LEFT JOIN fert_plans p ON p.id = i.plan_id
      WHERE l.date >= ? AND l.date <= ? ORDER BY l.date DESC, l.id DESC LIMIT 2000`
-  ).all(from, to);
+  ).all(from, to).map((r) => {
+    // Flere kar blandet samtidig: vis alle navnene.
+    let ids = [];
+    try { ids = JSON.parse(r.item_ids || '[]'); } catch { ids = []; }
+    if (ids.length > 1) r.item_label = ids.map((id) => (db.prepare('SELECT label FROM fert_plan_items WHERE id = ?').get(id) || {}).label).filter(Boolean).join(' + ');
+    return r;
+  });
   route('GET', '/api/fert', async (ctx) => {
     const { from = '0000-01-01', to = '9999-12-31', format } = ctx.query;
     const rows = fertRows(from, to);
@@ -222,16 +241,22 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     const date = dateOr(b.date);
     let item = null, recipe = null, totalKg = null;
     let areaId = b.area_id ? Number(b.area_id) : null;
-    if (b.plan_item_id) {
-      item = db.prepare('SELECT i.*, a.daa FROM fert_plan_items i LEFT JOIN areas a ON a.id = i.area_id WHERE i.id = ?').get(Number(b.plan_item_id));
-      if (!item) throw bad('invalid_plan_item');
-      recipe = item.details || item.product;
-      if (!areaId && item.area_id) areaId = item.area_id;
-      if (item.kg_per_daa && item.daa) totalKg = Math.round(item.kg_per_daa * item.daa * 10) / 10;
+    // Ett eller flere punkter fra samme plan (f.eks. Kar A og Kar B blandet samtidig).
+    const rawIds = Array.isArray(b.plan_item_ids) ? b.plan_item_ids : (b.plan_item_id ? [b.plan_item_id] : []);
+    const itemIds = [...new Set(rawIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 10);
+    const items = itemIds.map((id) => db.prepare('SELECT i.*, a.daa FROM fert_plan_items i LEFT JOIN areas a ON a.id = i.area_id WHERE i.id = ?').get(id));
+    if (items.some((x) => !x)) throw bad('invalid_plan_item');
+    if (new Set(items.map((x) => x.plan_id)).size > 1) throw bad('invalid_plan_item');
+    if (items.length) {
+      item = items[0];
+      recipe = items.length === 1 ? (item.details || item.product) : items.map((x) => `${x.label}:\n${x.details || x.product || ''}`).join('\n\n');
+      if (!areaId) areaId = (items.find((x) => x.area_id) || {}).area_id || null;
+      const kgs = items.filter((x) => x.kg_per_daa && x.daa).map((x) => x.kg_per_daa * x.daa);
+      if (kgs.length) totalKg = Math.round(kgs.reduce((a, c) => a + c, 0) * 10) / 10;
     } else if (!str(b.manual_text)) throw bad('missing_text');
     if (areaId && !db.prepare('SELECT id FROM areas WHERE id = ?').get(areaId)) throw bad('invalid_area');
-    const r = db.prepare('INSERT INTO fert_log (date, user_id, plan_item_id, recipe, manual_text, area_id, ec, ph, total_kg, note) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(date, ctx.user.id, item ? item.id : null, recipe, item ? null : str(b.manual_text, 2000), areaId, numOrNull(b.ec), numOrNull(b.ph),
+    const r = db.prepare('INSERT INTO fert_log (date, user_id, plan_item_id, item_ids, recipe, manual_text, area_id, ec, ph, total_kg, note) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .run(date, ctx.user.id, item ? item.id : null, items.length ? JSON.stringify(itemIds) : null, recipe, item ? null : str(b.manual_text, 2000), areaId, numOrNull(b.ec), numOrNull(b.ph),
         b.total_kg !== undefined && b.total_kg !== '' ? numOrNull(b.total_kg) : totalKg, str(b.note, 1000));
     const ec = numOrNull(b.ec), phv = numOrNull(b.ph);
     if (ec != null || phv != null) {
@@ -521,5 +546,8 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     flagged: db.prepare("SELECT COUNT(*) n FROM form_submissions s JOIN form_templates t ON t.id = s.template_id WHERE s.flagged = 1 AND t.kind = 'sjekkliste' AND s.created_at >= datetime('now','-14 days')").get().n,
     pending_hours: db.prepare("SELECT COUNT(*) n FROM time_entries WHERE status = 'pending' AND end IS NOT NULL").get().n,
     pending_absence: db.prepare("SELECT COUNT(*) n FROM absences WHERE status = 'requested'").get().n,
+    mottak_avvik: db.prepare("SELECT COUNT(*) n FROM deliveries WHERE status = 'avvik'").get().n,
   }), { manager: true });
+
+  return { validate, str, numOrNull, fileExists, csv };
 };

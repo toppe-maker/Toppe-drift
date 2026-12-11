@@ -452,6 +452,7 @@
       ...sec(t('reg_title'), [
         ['#/admin/innsendinger?kind=avvik', t('deviation'), badge(c.open_avvik, 'bad')],
         ['#/admin/innsendinger?kind=sjekkliste&f=1', t('checklists'), badge(c.flagged, 'bad')],
+        ['#/mottak', t('goods_receipt'), badge(c.mottak_avvik, 'bad')],
         ['#/admin/opplaering', t('training_overview')],
         isAdmin() ? ['#/admin/skjema', t('forms_admin')] : null,
         isAdmin() ? ['#/admin/plantevern', t('products_admin')] : null,
@@ -461,11 +462,13 @@
         ['/api/spray?format=csv', `${t('spraying')} (CSV)`],
         ['/api/fert?format=csv', `${t('fertilizing')} (CSV)`],
         ['/api/samples?format=csv', `${t('samples')} (CSV)`],
+        ['/api/deliveries?format=csv', `${t('goods_receipt')} (CSV)`],
       ]),
       ...(isAdmin() ? sec(t('admin_setup'), [
         ['#/admin/ansatte', t('admin_users')],
         ['#/admin/oppsett', t('admin_setup')],
         ['#/admin/omrader', t('areas_admin')],
+        ['#/admin/nokler', t('api_keys')],
       ]) : []));
   }
 
@@ -863,7 +866,9 @@
   // ----- Registrer-meny -----
   async function viewReg() {
     let counts = {};
-    if (isMgr()) counts = await api('GET', '/api/admin/counts').catch(() => ({}));
+    const [c, dl] = await Promise.all([isMgr() ? api('GET', '/api/admin/counts').catch(() => ({})) : {}, api('GET', '/api/deliveries?status=open').catch(() => null)]);
+    counts = c;
+    const dueNow = dl ? dl.deliveries.filter((d) => !d.week || d.week <= dl.week).length : 0;
     const tile = (href, ico, label, extra) => h('a', { href, class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, ico), h('span', null, label), extra || null);
     return layout('#/reg', h('h1', null, t('reg_title')),
       h('div', { class: 'tiles' },
@@ -871,6 +876,7 @@
         tile('#/skjema?kind=avvik', '⚠', t('report_deviation'), counts.open_avvik ? h('span', { class: 'badge bad' }, counts.open_avvik) : null),
         tile('#/skjema?kind=opplaering', '🎓', t('training')),
         tile('#/sproyting', '💧', t('spraying')),
+        tile('#/mottak', '📦', t('goods_receipt'), dueNow ? h('span', { class: 'badge warn' }, dueNow) : (counts.mottak_avvik ? h('span', { class: 'badge bad' }, counts.mottak_avvik) : null)),
         tile('#/gjodsling', '🌱', t('fertilizing')),
         tile('#/prover', '🧪', t('samples')),
         tile('#/plantevern', '📄', t('products')),
@@ -879,7 +885,8 @@
 
   async function viewFormList() {
     const kind = qs().get('kind') || 'sjekkliste';
-    const forms = (await api('GET', '/api/forms')).forms.filter((f) => f.kind === kind);
+    // Varemottak-sjekklista fylles ut fra selve leveransen, ikke fra lista.
+    const forms = (await api('GET', '/api/forms')).forms.filter((f) => f.kind === kind && f.id !== (S.meta && S.meta.mottak_template_id));
     const head = { sjekkliste: t('checklists'), avvik: t('deviation'), opplaering: t('training') }[kind];
     if (kind === 'avvik' && forms.length === 1) { go(`#/skjema/fyll?id=${forms[0].id}`); return []; }
     return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, head),
@@ -1027,34 +1034,48 @@
     const planSel = h('select', { id: 'gplan' }, plans.map((p) => h('option', { value: p.id }, p.name)), h('option', { value: 'manual' }, t('manual')));
     const last = localStorage.getItem('lastFertPlan'); if (last && [...planSel.options].some((o) => o.value === last)) planSel.value = last;
     const itemBox = h('div');
-    const recipe = h('div', { class: 'recipe small' });
+    const recipe = h('div');
     const manual = h('textarea', { id: 'gmanual', rows: 3 });
     const area = areaSelect('garea');
     const ec = h('input', { type: 'text', inputmode: 'decimal', id: 'gec' });
     const ph = h('input', { type: 'text', inputmode: 'decimal', id: 'gph' });
     const kg = h('input', { type: 'text', inputmode: 'decimal', id: 'gkg' });
     const note = h('input', { type: 'text', id: 'gnote' });
-    let itemSel = null;
+    let picked = null; // Set med valgte punkter, null = manuell
     const drawPlan = () => {
       const p = plans.find((x) => x.id === Number(planSel.value));
       recipe.replaceChildren();
-      if (!p) { itemSel = null; itemBox.replaceChildren(field('gmanual', t('what_done'), manual)); return; }
-      itemSel = h('select', { id: 'gitem' }, h('option', { value: '' }, t('choose')), p.items.filter((i) => !/oppslag/i.test(i.label)).map((i) => h('option', { value: i.id }, i.label)));
-      itemSel.addEventListener('change', () => {
-        const it = p.items.find((i) => i.id === Number(itemSel.value));
-        recipe.replaceChildren(it ? h('div', null, it.details || '', it.kg_per_daa && it.daa ? h('div', { class: 'muted' }, `${t('calc_kg')}: ${num(it.kg_per_daa * it.daa, 1)} kg (${num(it.daa)} daa)`) : null) : '');
-        if (it && it.area_id) area.value = it.area_id;
-      });
+      if (!p) { picked = null; itemBox.replaceChildren(field('gmanual', t('what_done'), manual)); return; }
+      picked = new Set();
+      const items = p.items.filter((i) => !/oppslag/i.test(i.label));
+      const box = h('div', { class: 'choices', id: 'gitem', role: 'group' });
+      const drawRecipe = () => {
+        const sel = items.filter((i) => picked.has(i.id));
+        recipe.replaceChildren(...sel.map((it) => h('div', { class: 'recipe small' }, h('strong', null, it.label), '\n', it.details || '',
+          it.kg_per_daa && it.daa ? h('div', { class: 'muted' }, `${t('calc_kg')}: ${num(it.kg_per_daa * it.daa, 1)} kg (${num(it.daa)} daa)`) : null)));
+        const withArea = sel.find((i) => i.area_id); if (withArea) area.value = withArea.area_id;
+      };
+      const drawBtns = () => box.replaceChildren(...items.map((it) => h('button', {
+        type: 'button', class: 'choice' + (picked.has(it.id) ? ' selected' : ''), 'aria-pressed': String(picked.has(it.id)),
+        onclick: () => { if (picked.has(it.id)) picked.delete(it.id); else picked.add(it.id); drawBtns(); drawRecipe(); },
+      }, picked.has(it.id) ? '✓ ' : '', it.label)));
+      drawBtns();
       const look = p.items.find((i) => /oppslag/i.test(i.label));
-      itemBox.replaceChildren(...[field('gitem', t('plan_item'), itemSel), recipe, look ? h('details', { class: 'small' }, h('summary', null, t('lookup')), h('div', { class: 'recipe' }, look.details)) : null,
-        p.file_id ? h('p', { class: 'small' }, h('a', { href: `/api/files/${p.file_id}`, target: '_blank', rel: 'noopener' }, '📄 ', p.name)) : null].filter(Boolean));
+      itemBox.replaceChildren(...[
+        h('div', { class: 'field' }, h('label', null, t('plan_items_pick')), h('div', { class: 'small muted' }, t('plan_items_hint')), box),
+        recipe,
+        look ? h('details', { class: 'small' }, h('summary', null, t('lookup')), h('div', { class: 'recipe' }, look.details)) : null,
+        h('p', null, h('a', { href: `#/gjodselplan?id=${p.id}`, class: 'btn secondary' }, '📖 ', t('show_plan'))),
+      ].filter(Boolean));
     };
     planSel.addEventListener('change', drawPlan); drawPlan();
     const btn = h('button', { class: 'huge' }, t('register'));
     btn.addEventListener('click', busy(btn, async () => {
       const body = { date: date.value, area_id: area.value ? Number(area.value) : null, ec: ec.value, ph: ph.value, total_kg: kg.value, note: note.value };
-      if (itemSel) body.plan_item_id = itemSel.value ? Number(itemSel.value) : null; else body.manual_text = manual.value;
-      if (itemSel && !itemSel.value) { body.plan_item_id = null; body.manual_text = ''; }
+      if (picked) {
+        if (!picked.size) { toast(t('plan_items_pick'), true); return; }
+        body.plan_item_ids = [...picked];
+      } else body.manual_text = manual.value;
       await api('POST', '/api/fert', body);
       localStorage.setItem('lastFertPlan', planSel.value);
       toast(t('saved')); render();
@@ -1066,6 +1087,26 @@
         h('div', { class: 'spread' }, h('strong', null, `${fmtD(r.date)} · ${r.item_label || t('manual')}`), r.total_kg ? h('span', null, `${num(r.total_kg)} kg`) : null),
         h('div', { class: 'small' }, r.manual_text || (r.recipe || '').split('\n')[0]),
         h('div', { class: 'small muted' }, [r.area_name, r.ec != null ? `EC ${num(r.ec, 2)}` : null, r.ph != null ? `pH ${num(r.ph, 2)}` : null, r.user_name].filter(Boolean).join(' · '))))) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  // ----- Vis gjødselplan (bilder, PDF og oppskrifter) -----
+  async function viewPlanShow() {
+    const plans = (await api('GET', '/api/fert-plans')).plans.filter((p) => p.active);
+    const p = plans.find((x) => x.id === Number(qs().get('id'))) || plans[0];
+    if (!p) return layout('#/reg', h('p', { class: 'muted' }, t('no_entries')));
+    const sel = h('select', { id: 'planshow', 'aria-label': t('plan') }, plans.map((x) => h('option', { value: x.id }, x.name)));
+    sel.value = p.id;
+    sel.addEventListener('change', () => go(`#/gjodselplan?id=${sel.value}`));
+    const imgs = p.files.filter((f) => /^image\//.test(f.mime));
+    const pdfs = p.files.filter((f) => !/^image\//.test(f.mime));
+    return layout('#/reg', h('p', null, h('a', { href: '#/gjodsling' }, '← ', t('fertilizing'))), h('h1', null, t('show_plan')),
+      field('planshow', t('plan'), sel),
+      imgs.length ? h('div', { class: 'planimgs' }, imgs.map((f) => h('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener', title: t('open_full') },
+        h('img', { src: `/api/files/${f.id}`, alt: f.name, class: 'planimg' })))) : null,
+      pdfs.length ? h('div', { class: 'row' }, pdfs.map((f) => h('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener', class: 'btn secondary' }, '📄 ', f.name))) : null,
+      !p.files.length ? h('p', { class: 'small muted' }, t('plan_no_files')) : null,
+      h('div', { class: 'card' }, h('h2', null, p.name), p.items.map((it) => h('div', { class: 'recipe small' }, h('strong', null, it.label), '\n', it.details || '',
+        it.kg_per_daa && it.daa ? h('div', { class: 'muted' }, `${t('calc_kg')}: ${num(it.kg_per_daa * it.daa, 1)} kg (${num(it.daa)} daa)`) : null))));
   }
 
   // ----- Prøver -----
@@ -1241,10 +1282,26 @@
     const planCard = (p) => {
       const name = h('input', { value: p.name, 'aria-label': t('name') });
       const from = h('input', { type: 'date', value: p.valid_from || '', 'aria-label': t('valid_from') });
-      const file = fileInput(`pf_${p.id}`);
       const act = h('input', { type: 'checkbox', checked: !!p.active });
       const save = h('button', { class: 'secondary' }, t('save'));
-      save.addEventListener('click', busy(save, async () => { await api('PATCH', `/api/fert-plans/${p.id}`, { name: name.value, valid_from: from.value, active: act.checked, ...(file.get() ? { file_id: file.get() } : {}) }); toast(t('saved')); render(); }));
+      save.addEventListener('click', busy(save, async () => { await api('PATCH', `/api/fert-plans/${p.id}`, { name: name.value, valid_from: from.value, active: act.checked }); toast(t('saved')); render(); }));
+      // Filer: bilder av planen vises direkte på mobilen, PDF åpnes i egen fane.
+      const fileIds = p.files.map((f) => f.id);
+      const upIn = h('input', { type: 'file', id: `pf_${p.id}`, accept: 'image/*,application/pdf', class: 'visually-hidden', multiple: true });
+      const upStatus = h('span', { class: 'small muted' });
+      upIn.addEventListener('change', async () => {
+        const added = [];
+        for (const f of upIn.files) { upStatus.textContent = t('uploading'); try { added.push((await uploadFile(f)).id); } catch (e) { toast(errText(e), true); } }
+        upStatus.textContent = '';
+        if (added.length) { await api('PATCH', `/api/fert-plans/${p.id}`, { file_ids: [...fileIds, ...added] }); toast(t('saved')); render(); }
+      });
+      const fileList = h('div', { class: 'stack' }, p.files.map((f) => {
+        const rm = h('button', { class: 'ghost', type: 'button' }, t('remove'));
+        rm.addEventListener('click', busy(rm, async () => { if (!confirm(t('confirm_delete'))) return; await api('PATCH', `/api/fert-plans/${p.id}`, { file_ids: fileIds.filter((x) => x !== f.id) }); render(); }));
+        return h('div', { class: 'spread' }, h('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener', class: 'row plain' },
+          /^image\//.test(f.mime) ? h('img', { src: `/api/files/${f.id}`, alt: '', class: 'thumb' }) : '📄', ' ', f.name), rm);
+      }), h('div', { class: 'row' }, h('label', { for: `pf_${p.id}`, class: 'btn secondary' }, '⬆ ', t('add_plan_files')), upStatus, upIn),
+      h('div', { class: 'small muted' }, t('plan_files_hint')));
       const itemRow = (it) => {
         const l = h('input', { value: it.label, 'aria-label': t('name') });
         const d = h('textarea', { rows: 3, 'aria-label': t('details') }); d.value = it.details || '';
@@ -1259,7 +1316,7 @@
       const add = h('button', { class: 'secondary block' }, '+ ', t('add_item'));
       add.addEventListener('click', busy(add, async () => { const n = prompt(t('name')); if (!n) return; await api('POST', `/api/fert-plans/${p.id}/items`, { label: n, details: '' }); render(); }));
       return h('div', { class: 'card' }, h('h2', null, p.name, h('span', { class: 'badge' }, ' ' + t('plan_kind_' + p.kind))),
-        h('div', { class: 'grid2' }, name, from), h('div', { class: 'row' }, p.file_id ? h('a', { href: `/api/files/${p.file_id}`, target: '_blank', rel: 'noopener' }, '📄 ', p.file_name || 'PDF') : null, file.el),
+        h('div', { class: 'grid2' }, name, from), fileList,
         h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save),
         h('details', null, h('summary', null, `${p.items.length} ${t('fields').toLowerCase()}`), h('ul', { class: 'list' }, p.items.map(itemRow)), add));
     };
@@ -1297,6 +1354,197 @@
       ...['veksthus', 'tunnel', 'ute'].map((k) => h('div', { class: 'card' }, h('h2', null, t('ak_' + k)), h('ul', { class: 'list' }, S.meta.areas.filter((a) => a.kind === k).map(row)))));
   }
 
+  // ---------- Varemottak ----------
+  const RESULT_KEYS = ['mangler', 'feil_antall', 'feil_sort', 'skadet'];
+  const deliveryStatusBadge = (st) => h('span', { class: 'badge ' + ({ ventet: '', mottatt: 'ok', avvik: 'bad', lukket: 'ok' }[st] || '') }, t('dst_' + st));
+  const expectedQty = (l) => l.qty_packed ?? l.qty_ordered ?? l.qty_plan;
+  const qtyLine = (l) => [
+    l.qty_plan != null ? `${t('q_plan')} ${num(l.qty_plan, 0)}` : null,
+    l.qty_ordered != null ? `${t('q_ordered')} ${num(l.qty_ordered, 0)}` : null,
+    l.qty_packed != null ? `${t('q_packed')} ${num(l.qty_packed, 0)}` : null,
+  ].filter(Boolean).join(' · ');
+  const weekLabel = (w) => (w ? `${t('week')} ${Number(w.slice(6))}` : '');
+
+  async function viewMottak() {
+    const [open, done] = await Promise.all([api('GET', '/api/deliveries?status=open'), api('GET', '/api/deliveries')]);
+    const curWeek = open.week;
+    const row = (d) => h('li', null, h('a', { href: `#/mottak/vis?id=${d.id}`, class: 'spread plain' },
+      h('span', null, h('strong', null, d.title || d.order_no || '–'), h('br'),
+        h('span', { class: 'small muted' }, [d.supplier, d.order_no ? `${t('order')} ${d.order_no}` : null, d.week ? weekLabel(d.week) : null, d.expected_date ? fmtD(d.expected_date) : null, `${d.line_count} ${t('lines')}`].filter(Boolean).join(' · '))),
+      h('span', { class: 'row' }, d.warning_count ? h('span', { class: 'badge warn', title: t('warnings') }, `⚠ ${d.warning_count}`) : null,
+        d.status !== 'ventet' ? deliveryStatusBadge(d.status) : null, h('span', { 'aria-hidden': 'true' }, '›'))));
+    const now = open.deliveries.filter((d) => !d.week || d.week <= curWeek);
+    const later = open.deliveries.filter((d) => d.week && d.week > curWeek);
+    // Uvarslet leveranse
+    const title = h('input', { id: 'nd_title', placeholder: t('unexpected_ph') });
+    const add = h('button', { class: 'secondary' }, '+ ', t('unexpected_add'));
+    add.addEventListener('click', busy(add, async () => {
+      if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
+      const r = await api('POST', '/api/deliveries', { title: title.value.trim(), supplier: 'LOG' });
+      go(`#/mottak/vis?id=${r.delivery.id}`);
+    }));
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('goods_receipt')),
+      h('div', { class: 'card' }, h('h2', null, t('expected_now')), now.length ? h('ul', { class: 'list' }, now.map(row)) : h('p', { class: 'muted' }, t('nothing_expected'))),
+      later.length ? h('div', { class: 'card' }, h('details', null, h('summary', null, `${t('expected_later')} (${later.length})`), h('ul', { class: 'list' }, later.map(row)))) : null,
+      h('div', { class: 'card' }, h('h2', null, t('unexpected')), h('p', { class: 'small muted' }, t('unexpected_hint')), field('nd_title', t('what_came'), title), add),
+      h('div', { class: 'card' }, h('h2', null, t('recent_received')), done.deliveries.length ? h('ul', { class: 'list' }, done.deliveries.slice(0, 20).map(row)) : h('p', { class: 'muted' }, t('no_entries'))),
+      isMgr() ? h('p', { class: 'small' }, h('a', { href: '/api/deliveries?format=csv' }, t('export_csv'))) : null);
+  }
+
+  async function viewMottakItem() {
+    const id = Number(qs().get('id'));
+    const { delivery: d, template_id } = await api('GET', `/api/deliveries/${id}`);
+    const head = [
+      h('p', null, h('a', { href: '#/mottak' }, '← ', t('goods_receipt'))),
+      h('h1', null, d.title || d.order_no, ' ', deliveryStatusBadge(d.status)),
+      h('p', { class: 'small muted' }, [d.supplier, d.order_no ? `${t('order')} ${d.order_no}` : null, d.week ? weekLabel(d.week) : null, d.expected_date ? fmtD(d.expected_date) : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'row' },
+        h('span', { class: 'badge ' + (d.has_confirmation ? 'ok' : '') }, (d.has_confirmation ? '✓ ' : '– ') + t('src_confirmation')),
+        h('span', { class: 'badge ' + (d.has_packing_slip ? 'ok' : '') }, (d.has_packing_slip ? '✓ ' : '– ') + t('src_packing_slip'))),
+    ];
+    if (d.status !== 'ventet') return viewMottakDone(d, head);
+
+    // ----- Mottak linje for linje -----
+    const state = new Map(); // line id -> { result, qty, note, photos }
+    const lineEls = d.lines.map((l) => {
+      const st = { result: null };
+      state.set(l.id, st);
+      const detail = h('div', { class: 'stack' });
+      const qty = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': t('qty_received'), placeholder: t('qty_received') });
+      const note = h('input', { type: 'text', 'aria-label': t('note'), placeholder: t('what_wrong') });
+      const photo = photoInput(`lp_${l.id}`);
+      const kind = choiceButtons(`lk_${l.id}`, RESULT_KEYS.map((k) => [k, t('res_' + k)]), (v) => { st.result = v || 'avvik'; });
+      st.get = () => ({ id: l.id, result: st.result === 'ok' ? 'ok' : (kind.get() || null), qty_received: st.result === 'ok' ? null : (qty.value.trim() || null), note: note.value.trim(), photo_ids: photo.get() });
+      const okBtn = h('button', { type: 'button', class: 'choice' }, '✓ ', t('ok'));
+      const badBtn = h('button', { type: 'button', class: 'choice' }, '✗ ', t('deviation_short'));
+      const li = h('li', { class: 'dline', 'data-line': l.id });
+      const draw = () => {
+        okBtn.classList.toggle('selected', st.result === 'ok');
+        badBtn.classList.toggle('selected', st.result && st.result !== 'ok');
+        li.classList.toggle('done-ok', st.result === 'ok');
+        detail.replaceChildren(...(st.result && st.result !== 'ok' ? [kind.el, h('div', { class: 'grid2' }, qty, note), photo.el] : []));
+      };
+      st.setOk = () => { st.result = 'ok'; li.classList.remove('missing'); draw(); };
+      okBtn.addEventListener('click', st.setOk);
+      badBtn.addEventListener('click', () => { st.result = 'avvik'; li.classList.remove('missing'); draw(); });
+      const exp = expectedQty(l);
+      li.append(
+        h('div', { class: 'spread' }, h('strong', null, l.name), exp != null ? h('span', { class: 'big-num' }, `${num(exp, 0)} ${l.unit || ''}`) : null),
+        h('div', { class: 'small muted' }, [l.item_no, qtyLine(l)].filter(Boolean).join(' · ')),
+        l.warnings.length ? h('div', { class: 'row' }, l.warnings.map((w) => h('span', { class: 'badge warn' }, '⚠ ', t('w_' + w)))) : null,
+        h('div', { class: 'choices' }, okBtn, badBtn), detail);
+      draw();
+      return li;
+    });
+    const allOk = h('button', { class: 'secondary', type: 'button' }, '✓ ', t('mark_all_ok'));
+    allOk.addEventListener('click', () => { for (const st of state.values()) if (!st.result) st.setOk(); });
+
+    // Varer som ikke sto på lista
+    const extras = [];
+    const extraBox = h('ul', { class: 'list' });
+    const addExtra = h('button', { class: 'ghost', type: 'button' }, '+ ', t('extra_line'));
+    addExtra.addEventListener('click', () => {
+      const name = h('input', { placeholder: t('item_name'), 'aria-label': t('item_name') });
+      const qty = h('input', { type: 'text', inputmode: 'decimal', placeholder: t('qty_received'), 'aria-label': t('qty_received') });
+      const note = h('input', { placeholder: t('note'), 'aria-label': t('note') });
+      extras.push(() => ({ name: name.value.trim(), qty_received: qty.value.trim() || null, note: note.value.trim() }));
+      extraBox.append(h('li', { class: 'stack' }, name, h('div', { class: 'grid2' }, qty, note)));
+      name.focus();
+    });
+
+    // Sjekkliste fra malen «Varemottak» (kan endres under Admin → Skjemaer)
+    let ctls = [];
+    if (template_id) {
+      const form = (await api('GET', `/api/forms/${template_id}`)).form;
+      ctls = form.fields.map(formField);
+    }
+    const msg = h('div');
+    const btn = h('button', { class: 'huge' }, t('finish_receipt'));
+    btn.addEventListener('click', busy(btn, async () => {
+      msg.replaceChildren();
+      document.querySelectorAll('.missing').forEach((e) => e.classList.remove('missing'));
+      const lines = [...state.values()].map((st) => st.get());
+      const check = {};
+      for (const c of ctls) if (c.f) { const v = c.get(); if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) check[c.f.id] = v; }
+      try {
+        const r = await api('POST', `/api/deliveries/${d.id}/receive`, { lines, check, extra_lines: extras.map((g) => g()).filter((x) => x.name) });
+        toast(r.avvik ? t('received_with_deviation') : t('received_ok'), r.avvik);
+        go(`#/mottak/vis?id=${d.id}`);
+      } catch (e) {
+        const m = /^(missing|invalid)_field:(.+)$/.exec(e.code || '');
+        if (m) {
+          const lm = /^(line|note)_(\d+)$/.exec(m[2]);
+          const el = lm ? document.querySelector(`.dline[data-line="${lm[2]}"]`) : document.querySelector(`.qfield[data-field="${m[2]}"]`);
+          if (el) { el.classList.add('missing'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          msg.replaceChildren(h('div', { class: 'notice error' }, lm ? t(lm[1] === 'line' ? 'line_missing' : 'line_note_missing') : t('required')));
+          return;
+        }
+        throw e;
+      }
+    }));
+    const delBtn = isAdmin() ? h('button', { class: 'ghost', type: 'button' }, t('delete_delivery')) : null;
+    if (delBtn) delBtn.addEventListener('click', busy(delBtn, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/deliveries/${d.id}`); go('#/mottak'); }));
+    return layout('#/reg', ...head,
+      d.lines.length ? h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', null, t('check_lines')), allOk), h('ul', { class: 'list' }, lineEls))
+        : h('div', { class: 'notice' }, t('no_lines_hint')),
+      h('div', { class: 'card' }, h('h2', null, t('extra_lines')), extraBox, addExtra),
+      ctls.length ? h('div', { class: 'card' }, h('h2', null, t('receipt_checklist')), ctls.map((c) => c.el)) : null,
+      msg, btn, delBtn ? h('p', null, delBtn) : null);
+  }
+
+  function viewMottakDone(d, head) {
+    const resBadge = (r) => h('span', { class: 'badge ' + (r === 'ok' ? 'ok' : 'bad') }, r === 'ok' ? '✓' : t('res_' + r));
+    const lineList = h('ul', { class: 'list' }, d.lines.map((l) => h('li', null,
+      h('div', { class: 'spread' }, h('strong', null, l.name, l.extra ? h('span', { class: 'small muted' }, ` (${t('extra_short')})`) : null), l.result ? resBadge(l.result) : null),
+      h('div', { class: 'small muted' }, [l.item_no, qtyLine(l), l.qty_received != null ? `${t('q_received')} ${num(l.qty_received, 0)}` : null].filter(Boolean).join(' · ')),
+      l.note ? h('div', { class: 'small' }, l.note) : null,
+      l.photo_ids.length ? answerText({ type: 'photo' }, l.photo_ids) : null)));
+    const check = d.check ? h('div', { class: 'card' }, h('h2', null, t('receipt_checklist'), d.check.flagged ? h('span', { class: 'badge bad' }, ' !') : null),
+      d.check.fields.filter((f) => f.type !== 'info').map((f) => h('div', { class: 'answer' }, h('div', { class: 'small muted' }, lbl(f)), h('div', null, answerText(f, d.check.data[f.id]))))) : null;
+    let handling = null;
+    if (isMgr()) {
+      const note = h('textarea', { id: 'dh_note', rows: 2 }); note.value = d.handled_note || '';
+      const close = h('button', null, t('close_deviation'));
+      close.addEventListener('click', busy(close, async () => { await api('PATCH', `/api/deliveries/${d.id}`, { status: 'lukket', handled_note: note.value }); toast(t('saved')); render(); }));
+      const reopen = h('button', { class: 'ghost' }, t('reopen_receipt'));
+      reopen.addEventListener('click', busy(reopen, async () => { if (!confirm(t('reopen_confirm'))) return; await api('PATCH', `/api/deliveries/${d.id}`, { status: 'ventet' }); render(); }));
+      handling = h('div', { class: 'card' }, h('h2', null, t('handling')), field('dh_note', t('handled_note'), note),
+        h('div', { class: 'row' }, d.status !== 'lukket' ? close : null, reopen),
+        d.handled_by_name ? h('p', { class: 'small muted' }, `${t('closed_by')} ${d.handled_by_name} · ${fmtDT(d.handled_at)}`) : null);
+    } else if (d.handled_note) {
+      handling = h('div', { class: 'notice ok' }, d.handled_note);
+    }
+    return layout('#/reg', ...head,
+      h('p', { class: 'small muted' }, `${t('received_by')} ${d.received_by_name || '–'} · ${d.received_at ? fmtDT(d.received_at) : ''}`),
+      h('div', { class: 'card' }, h('h2', null, t('goods_head')), d.lines.length ? lineList : h('p', { class: 'muted' }, t('no_entries'))),
+      check, handling);
+  }
+
+  // ----- Admin: API-nøkler for planlagte jobber -----
+  async function viewAdminKeys() {
+    const keys = (await api('GET', '/api/api-keys')).keys;
+    const name = h('input', { id: 'ak_name', placeholder: t('key_name_ph') });
+    const shown = h('div');
+    const create = h('button', null, t('create_key'));
+    create.addEventListener('click', busy(create, async () => {
+      const r = await api('POST', '/api/api-keys', { name: name.value });
+      const code = h('code', { class: 'keybox' }, r.token);
+      const copy = h('button', { class: 'secondary', type: 'button' }, t('copy'));
+      copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.token); toast(t('copied')); } catch { /* marker manuelt */ } });
+      shown.replaceChildren(h('div', { class: 'notice' }, h('p', null, t('key_once')), code, h('p', null, copy)));
+      name.value = '';
+    }));
+    return layout('#/admin', back(), h('h1', null, t('api_keys')),
+      h('p', { class: 'small muted' }, t('api_keys_hint')),
+      h('div', { class: 'card' }, field('ak_name', t('name'), name), create, shown),
+      h('div', { class: 'card' }, keys.length ? h('ul', { class: 'list' }, keys.map((k) => {
+        const rv = h('button', { class: 'ghost' }, t('revoke'));
+        rv.addEventListener('click', busy(rv, async () => { if (!confirm(t('revoke_confirm'))) return; await api('DELETE', `/api/api-keys/${k.id}`); render(); }));
+        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
+          k.revoked ? h('span', { class: 'badge' }, t('revoked')) : rv);
+      })) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
   // ---------- Oppstart og ruting ----------
   async function loadMeta() { S.meta = await api('GET', '/api/meta'); }
 
@@ -1315,6 +1563,7 @@
     '/sproyting': viewSpray, '/plantevern': viewProducts, '/gjodsling': viewFert, '/prover': viewSamples,
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
+    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
 
   let renderSeq = 0;

@@ -183,6 +183,7 @@ function createApp(db, opts = {}) {
     areas: db.prepare('SELECT * FROM areas ORDER BY sort, id').all(),
     people: db.prepare('SELECT id, name FROM users WHERE active = 1 ORDER BY name').all(),
     basket_grams: Number((db.prepare("SELECT value FROM settings WHERE key='basket_grams'").get() || {}).value || 400),
+    mottak_template_id: Number((db.prepare("SELECT value FROM settings WHERE key='mottak_template_id'").get() || {}).value) || null,
     today: today(),
     now: now(),
   }));
@@ -681,8 +682,9 @@ function createApp(db, opts = {}) {
   }, { manager: true });
 
   // ----- Fase 2 -----
-  require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
+  const f2 = require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
+  require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
 
   // ----- Ruting -----
   async function handleApi(req, res, url) {
