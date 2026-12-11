@@ -148,3 +148,25 @@ test('innlogging med telefonnummer, og ansatt uten e-post', async () => {
     assert.equal(res.status, 200, ident);
   }
 });
+
+test('plukkeprodukter: syltebær i kg og nytt produkt (tomat)', async () => {
+  const jorn = await client('jorn@example.no');
+  const vu = await client('vu@example.no');
+  const meta = (await vu('GET', '/api/meta')).body;
+  const sylte = meta.items.find((i) => i.unit === 'kg');
+  const r = await vu('POST', '/api/picks', { site_id: meta.sites[0].id, item_id: sylte.id, quantity: '12,5' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.pick.kg, 12.5);
+  assert.equal(r.body.pick.baskets, 0);
+  assert.equal((await vu('POST', '/api/picks', { site_id: meta.sites[0].id, item_id: sylte.id, quantity: '0' })).body.error, 'invalid_quantity');
+  // Plukker kan ikke lage produkter
+  assert.equal((await vu('POST', '/api/pick-items', { name_no: 'Tomat', unit: 'kg' })).status, 403);
+  const tom = await jorn('POST', '/api/pick-items', { name_no: 'Tomat', name_en: 'Tomatoes', unit: 'kurv', grams: 3000 });
+  assert.equal(tom.status, 200);
+  const p = await vu('POST', '/api/picks', { site_id: meta.sites[0].id, item_id: tom.body.item.id, quantity: 4 });
+  assert.equal(p.body.pick.kg, 12);
+  const rep = await jorn('GET', '/api/reports/picking?from=2027-06-01&to=2027-06-30');
+  assert.equal(rep.body.items.find((i) => i.name_no === 'Tomat').kg, 12);
+  const onlyTom = await jorn('GET', `/api/reports/picking?from=2027-06-01&to=2027-06-30&item_id=${tom.body.item.id}`);
+  assert.equal(onlyTom.body.total_kg, 12);
+});

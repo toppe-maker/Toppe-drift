@@ -179,6 +179,7 @@ function createApp(db, opts = {}) {
     companies: db.prepare('SELECT * FROM companies').all(),
     jobs: db.prepare('SELECT * FROM jobs ORDER BY sort, id').all(),
     sites: db.prepare('SELECT * FROM sites ORDER BY sort, id').all(),
+    items: db.prepare('SELECT * FROM pick_items ORDER BY sort, id').all(),
     basket_grams: Number((db.prepare("SELECT value FROM settings WHERE key='basket_grams'").get() || {}).value || 400),
     today: today(),
     now: now(),
@@ -363,12 +364,13 @@ function createApp(db, opts = {}) {
     const { from = '0000-01-01', to = '9999-12-31' } = ctx.query;
     const mgr = isManager(ctx.user);
     const rows = db.prepare(
-      `SELECT p.*, COALESCE(u.name, p.picker_name) AS picker, s.name_no AS site_no, s.name_en AS site_en
-       FROM picks p LEFT JOIN users u ON u.id = p.user_id JOIN sites s ON s.id = p.site_id
+      `SELECT p.*, COALESCE(u.name, p.picker_name) AS picker, s.name_no AS site_no, s.name_en AS site_en,
+              i.name_no AS item_no, i.name_en AS item_en, i.unit
+       FROM picks p LEFT JOIN users u ON u.id = p.user_id JOIN sites s ON s.id = p.site_id LEFT JOIN pick_items i ON i.id = p.item_id
        WHERE p.date >= ? AND p.date <= ? ${mgr ? '' : 'AND p.user_id = ?'}
        ORDER BY p.date DESC, p.id DESC LIMIT 3000`
     ).all(from, to, ...(mgr ? [] : [ctx.user.id]));
-    return { picks: rows.map((r) => ({ ...r, kg: calc.round2(r.baskets * r.basket_grams / 1000) })) };
+    return { picks: rows.map((r) => ({ ...r, kg: calc.round2(r.kg) })) };
   });
 
   route('POST', '/api/picks', async (ctx) => {
@@ -377,14 +379,27 @@ function createApp(db, opts = {}) {
     if (!RE_D.test(date) || date > today()) throw bad('invalid_date');
     const site = db.prepare('SELECT * FROM sites WHERE id = ? AND active = 1').get(Number(b.site_id));
     if (!site) throw bad('invalid_site');
-    const baskets = Number(b.baskets);
-    if (!Number.isInteger(baskets) || baskets <= 0 || baskets > 2000) throw bad('invalid_baskets');
-    const grams = Number((db.prepare("SELECT value FROM settings WHERE key='basket_grams'").get() || {}).value || 400);
+    const item = b.item_id
+      ? db.prepare('SELECT * FROM pick_items WHERE id = ? AND active = 1').get(Number(b.item_id))
+      : db.prepare('SELECT * FROM pick_items WHERE active = 1 ORDER BY sort, id LIMIT 1').get();
+    if (!item) throw bad('invalid_item');
+    const q = pickQuantity(item, b.quantity ?? b.baskets, true);
     const userId = isManager(ctx.user) && b.user_id ? Number(b.user_id) : ctx.user.id;
-    const r = db.prepare('INSERT INTO picks (user_id, date, site_id, baskets, basket_grams, note, created_by) VALUES (?,?,?,?,?,?,?)')
-      .run(userId, date, site.id, baskets, grams, b.note ? String(b.note).slice(0, 300) : null, ctx.user.id);
+    const r = db.prepare('INSERT INTO picks (user_id, date, site_id, item_id, baskets, basket_grams, kg, note, created_by) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(userId, date, site.id, item.id, q.baskets, q.grams, q.kg, b.note ? String(b.note).slice(0, 300) : null, ctx.user.id);
     return { pick: db.prepare('SELECT * FROM picks WHERE id = ?').get(r.lastInsertRowid) };
   });
+
+  // Mengde: hele kurver for kurv-produkter, kg med desimaler for kg-produkter.
+  function pickQuantity(item, raw, mustBePositive) {
+    const v = Number(String(raw ?? '').replace(',', '.'));
+    if (item.unit === 'kg') {
+      if (!(v >= 0) || v > 5000 || (mustBePositive && v <= 0)) throw bad('invalid_quantity');
+      return { baskets: 0, grams: 0, kg: Math.round(v * 100) / 100 };
+    }
+    if (!Number.isInteger(v) || v < 0 || v > 2000 || (mustBePositive && v <= 0)) throw bad('invalid_baskets');
+    return { baskets: v, grams: item.grams || 400, kg: v * (item.grams || 400) / 1000 };
+  }
 
   function checkPickEdit(ctx, p) {
     if (!p) throw new HttpError(404, 'not_found');
@@ -396,11 +411,13 @@ function createApp(db, opts = {}) {
   route('PATCH', '/api/picks/:id', async (ctx) => {
     const p = db.prepare('SELECT * FROM picks WHERE id = ?').get(Number(ctx.params.id));
     checkPickEdit(ctx, p);
-    const baskets = ctx.body.baskets === undefined ? p.baskets : Number(ctx.body.baskets);
-    if (!Number.isInteger(baskets) || baskets < 0 || baskets > 2000) throw bad('invalid_baskets');
+    const item = db.prepare('SELECT * FROM pick_items WHERE id = ?').get(Number(ctx.body.item_id || p.item_id));
+    if (!item) throw bad('invalid_item');
+    const raw = ctx.body.quantity ?? ctx.body.baskets ?? (item.unit === 'kg' ? p.kg : p.baskets);
+    const q = pickQuantity(item, raw, false);
     const siteId = ctx.body.site_id ? Number(ctx.body.site_id) : p.site_id;
     if (!db.prepare('SELECT id FROM sites WHERE id = ?').get(siteId)) throw bad('invalid_site');
-    db.prepare('UPDATE picks SET baskets = ?, site_id = ? WHERE id = ?').run(baskets, siteId, p.id);
+    db.prepare('UPDATE picks SET item_id = ?, baskets = ?, basket_grams = ?, kg = ?, site_id = ? WHERE id = ?').run(item.id, q.baskets, q.grams, q.kg, siteId, p.id);
     const after = db.prepare('SELECT * FROM picks WHERE id = ?').get(p.id);
     audit(ctx.user, 'pick', p.id, 'update', p, after);
     return { pick: after };
@@ -528,6 +545,32 @@ function createApp(db, opts = {}) {
     return { site: db.prepare('SELECT * FROM sites WHERE id = ?').get(s.id) };
   }, { admin: true });
 
+  // ----- Plukkeprodukter (admin) -----
+  function itemFields(b, it = {}) {
+    const unit = b.unit ?? it.unit ?? 'kurv';
+    if (!['kurv', 'kg'].includes(unit)) throw bad('invalid_unit');
+    const grams = unit === 'kurv' ? Number(b.grams ?? it.grams ?? 400) : null;
+    if (unit === 'kurv' && !(Number.isInteger(grams) && grams > 0 && grams <= 20000)) throw bad('invalid_grams');
+    const name_no = String(b.name_no ?? it.name_no ?? '').trim();
+    if (!name_no) throw bad('invalid_name');
+    return { name_no, name_en: String(b.name_en ?? it.name_en ?? name_no).trim() || name_no, unit, grams,
+      active: b.active === undefined ? (it.active ?? 1) : (b.active ? 1 : 0) };
+  }
+  route('POST', '/api/pick-items', async (ctx) => {
+    const f = itemFields(ctx.body);
+    const r = db.prepare('INSERT INTO pick_items (name_no, name_en, unit, grams, active, sort) VALUES (?,?,?,?,?,?)')
+      .run(f.name_no, f.name_en, f.unit, f.grams, f.active, Number(ctx.body.sort) || 99);
+    return { item: db.prepare('SELECT * FROM pick_items WHERE id = ?').get(r.lastInsertRowid) };
+  }, { admin: true });
+  route('PATCH', '/api/pick-items/:id', async (ctx) => {
+    const it = db.prepare('SELECT * FROM pick_items WHERE id = ?').get(Number(ctx.params.id));
+    if (!it) throw new HttpError(404, 'not_found');
+    const f = itemFields(ctx.body, it);
+    // Gram per kurv endres bare for nye registreringer; gamle beholder sin vekt.
+    db.prepare('UPDATE pick_items SET name_no = ?, name_en = ?, unit = ?, grams = ?, active = ? WHERE id = ?').run(f.name_no, f.name_en, f.unit, f.grams, f.active, it.id);
+    return { item: db.prepare('SELECT * FROM pick_items WHERE id = ?').get(it.id) };
+  }, { admin: true });
+
   // ----- Rapporter -----
   function buildMonthReport(year, month, onlyApproved) {
     const users = db.prepare('SELECT * FROM users ORDER BY name').all();
@@ -577,12 +620,19 @@ function createApp(db, opts = {}) {
   }, { manager: true });
 
   route('GET', '/api/reports/picking', async (ctx) => {
-    const { from = `${today().slice(0, 4)}-01-01`, to = today() } = ctx.query;
+    const { from = `${today().slice(0, 4)}-01-01`, to = today(), item_id } = ctx.query;
     const sites = db.prepare('SELECT * FROM sites').all();
-    const picks = db.prepare(
+    const items = db.prepare('SELECT * FROM pick_items ORDER BY sort, id').all();
+    const allPicks = db.prepare(
       `SELECT p.*, COALESCE(u.name, p.picker_name) AS picker FROM picks p LEFT JOIN users u ON u.id = p.user_id
        WHERE p.date >= ? AND p.date <= ?`
     ).all(from, to);
+    const byItem = items.map((it) => {
+      const list = allPicks.filter((p) => p.item_id === it.id);
+      return { item_id: it.id, name_no: it.name_no, name_en: it.name_en, unit: it.unit,
+        kg: calc.round2(list.reduce((a, p) => a + p.kg, 0)), baskets: list.reduce((a, p) => a + p.baskets, 0) };
+    }).filter((x) => x.kg > 0 || items.find((i) => i.id === x.item_id).active);
+    const picks = item_id ? allPicks.filter((p) => p.item_id === Number(item_id)) : allPicks;
     // Plukketimer fra timeføring på plukkejobber.
     const timeRows = db.prepare(
       `SELECT te.user_id, te.start, te.end FROM time_entries te JOIN jobs j ON j.id = te.job_id
@@ -596,7 +646,7 @@ function createApp(db, opts = {}) {
     const byPicker = new Map();
     let totalKg = 0, totalBaskets = 0;
     for (const p of picks) {
-      const kg = p.baskets * p.basket_grams / 1000;
+      const kg = p.kg;
       totalKg += kg; totalBaskets += p.baskets;
       const d = byDay.get(p.date) || { date: p.date, kg: 0, baskets: 0, sites: {} };
       d.kg += kg; d.baskets += p.baskets; d.sites[p.site_id] = (d.sites[p.site_id] || 0) + kg;
@@ -613,7 +663,7 @@ function createApp(db, opts = {}) {
       return { ...k, kg: calc.round2(k.kg), hours: calc.round2(hours), baskets_per_hour: hours ? calc.round2(k.baskets / hours) : null };
     }).sort((a, b) => b.kg - a.kg);
     return {
-      from, to,
+      from, to, item_id: item_id ? Number(item_id) : null, items: byItem,
       total_kg: calc.round2(totalKg), total_baskets: totalBaskets,
       days: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)).map((d) => ({ ...d, kg: calc.round2(d.kg) })),
       sites: sites.map((s) => {

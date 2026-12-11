@@ -97,7 +97,7 @@ function rowsFor(format, table, opts) {
       const date = parseDate(r[0], opts.year);
       const kg = num(r[1]);
       if (!date || kg <= 0) continue;
-      out.push({ date, name: 'Dagssum (historikk)', grams: 400, baskets: Math.round(kg / 0.4), hours: 0, site: null });
+      out.push({ date, name: 'Dagssum (historikk)', grams: 400, baskets: Math.round(kg / 0.4), kg, hours: 0, site: null });
     }
   } else {
     throw new Error('Ukjent format: ' + format);
@@ -120,16 +120,27 @@ function importPicks(db, format, csvText, { dryRun = false, year } = {}) {
     return s ? s.id : -1;
   };
   const source = format === 'connecteam' ? 'import-connecteam' : 'import-sheets';
-  const ins = db.prepare(`INSERT INTO picks (user_id, picker_name, date, site_id, baskets, basket_grams, picking_hours, source)
-                          VALUES (?,?,?,?,?,?,?,?)`);
+  // Jordbær i kurv med riktig vekt; historiske størrelser (250/500 g) får egne, inaktive produkter.
+  const itemId = (grams) => {
+    let it = db.prepare("SELECT id FROM pick_items WHERE unit = 'kurv' AND grams = ? AND name_no LIKE 'Jordbær%' ORDER BY active DESC, id LIMIT 1").get(grams);
+    if (!it && !dryRun) {
+      const r = db.prepare("INSERT INTO pick_items (name_no, name_en, unit, grams, active, sort) VALUES (?,?,'kurv',?,0,90)")
+        .run(`Jordbær (${grams} g kurv)`, `Strawberries (${grams} g basket)`, grams);
+      it = { id: r.lastInsertRowid };
+    }
+    return it ? it.id : -1;
+  };
+  const ins = db.prepare(`INSERT INTO picks (user_id, picker_name, date, site_id, item_id, baskets, basket_grams, kg, picking_hours, source)
+                          VALUES (?,?,?,?,?,?,?,?,?,?)`);
   let kg = 0;
   if (!dryRun) db.exec('BEGIN');
   try {
     for (const r of rows) {
-      kg += r.baskets * r.grams / 1000;
+      kg += r.kg != null ? r.kg : r.baskets * r.grams / 1000;
       if (dryRun) continue;
       const uid = userByName.get(r.name.toLowerCase()) || null;
-      ins.run(uid, uid ? null : r.name, r.date, siteId(r.site), r.baskets, r.grams, r.hours || null, source);
+      const kgRow = r.kg != null ? r.kg : r.baskets * r.grams / 1000;
+      ins.run(uid, uid ? null : r.name, r.date, siteId(r.site), itemId(r.grams), r.baskets, r.grams, kgRow, r.hours || null, source);
     }
     if (!dryRun) db.exec('COMMIT');
   } catch (e) {

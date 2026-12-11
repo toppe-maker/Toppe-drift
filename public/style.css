@@ -84,6 +84,7 @@ button:disabled { opacity: .55; cursor: default; }
 .stepper button { padding: 0; }
 
 .sites { display: grid; gap: 8px; }
+.qty-kg { text-align: center; font-size: 2rem; font-weight: 700; min-height: 64px; }
 
 .list { list-style: none; padding: 0; margin: 0; }
 .list li { padding: 12px 0; border-bottom: 1px solid var(--line); }

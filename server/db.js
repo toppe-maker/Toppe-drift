@@ -86,6 +86,16 @@ CREATE TABLE IF NOT EXISTS absences (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS pick_items (       -- hva som plukkes og i hvilken enhet
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_no TEXT NOT NULL,
+  name_en TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT 'kurv' CHECK (unit IN ('kurv','kg')),
+  grams INTEGER,                              -- gram per kurv når unit = 'kurv'
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS picks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER REFERENCES users(id),       -- null for importert historikk uten bruker
@@ -147,6 +157,19 @@ function migrate(db) {
   const users = db.prepare('SELECT id, phone FROM users WHERE phone IS NOT NULL AND phone_norm IS NULL').all();
   for (const u of users) db.prepare('UPDATE users SET phone_norm = ? WHERE id = ?').run(normPhone(u.phone), u.id);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone_norm) WHERE phone_norm IS NOT NULL');
+
+  // Plukkeprodukter (desember 2026): jordbær i kurv, syltebær i kg, og flere som legges til underveis.
+  if (db.prepare('SELECT COUNT(*) n FROM pick_items').get().n === 0) {
+    const ins = db.prepare('INSERT INTO pick_items (name_no, name_en, unit, grams, sort) VALUES (?,?,?,?,?)');
+    ins.run('Jordbær (400 g kurv)', 'Strawberries (400 g basket)', 'kurv', 400, 1);
+    ins.run('Syltebær (kg)', 'Jam berries (kg)', 'kg', null, 2);
+  }
+  const pcols = db.prepare('PRAGMA table_info(picks)').all().map((c) => c.name);
+  if (!pcols.includes('item_id')) db.exec('ALTER TABLE picks ADD COLUMN item_id INTEGER REFERENCES pick_items(id)');
+  if (!pcols.includes('kg')) db.exec('ALTER TABLE picks ADD COLUMN kg REAL');
+  const straw = db.prepare("SELECT id FROM pick_items WHERE unit = 'kurv' ORDER BY sort, id LIMIT 1").get();
+  if (straw) db.prepare('UPDATE picks SET item_id = ? WHERE item_id IS NULL').run(straw.id);
+  db.exec('UPDATE picks SET kg = baskets * basket_grams / 1000.0 WHERE kg IS NULL');
 }
 
 function open(file) {

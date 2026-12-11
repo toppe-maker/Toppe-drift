@@ -223,28 +223,62 @@
   }
 
   // ---------- Plukk ----------
+  const itemName = (i) => (S.lang === 'en' ? i.name_en : i.name_no);
+  const qtyText = (p) => (p.unit === 'kg' ? `${num(p.kg, 2)} ${t('kg')}` : `${p.baskets} ${t('basket_size', { g: p.basket_grams })}`);
+
   async function viewPick() {
     const params = new URLSearchParams(location.hash.split('?')[1] || '');
     const date = params.get('d') || todayStr();
     const sites = S.meta.sites.filter((s) => s.active);
+    const items = S.meta.items.filter((i) => i.active);
     let site = Number(localStorage.getItem('lastSite')) || (sites[0] && sites[0].id);
     if (!sites.some((s) => s.id === site)) site = sites[0] && sites[0].id;
+    let item = Number(localStorage.getItem('lastItem')) || (items[0] && items[0].id);
+    if (!items.some((i) => i.id === item)) item = items[0] && items[0].id;
+    const cur = () => items.find((i) => i.id === item);
 
     const dateIn = h('input', { type: 'date', id: 'pdate', value: date, max: todayStr(), onchange: (e) => go(`#/plukk?d=${e.target.value}`) });
-    const siteBox = h('div', { class: 'sites', role: 'radiogroup', 'aria-label': t('site') });
-    const drawSites = () => siteBox.replaceChildren(...sites.map((s) => h('button', {
-      class: 'job-btn' + (s.id === site ? ' selected' : ''), role: 'radio', 'aria-checked': String(s.id === site),
-      onclick: () => { site = s.id; drawSites(); },
-    }, siteName(s))));
-    drawSites();
+    const choice = (list, getSel, setSel, label, name) => {
+      const box = h('div', { class: 'sites', role: 'radiogroup', 'aria-label': label });
+      const draw = () => box.replaceChildren(...list.map((x) => h('button', {
+        class: 'job-btn' + (x.id === getSel() ? ' selected' : ''), role: 'radio', 'aria-checked': String(x.id === getSel()),
+        onclick: () => { setSel(x.id); draw(); drawQty(); },
+      }, name(x))));
+      draw();
+      return box;
+    };
+    const qtyBox = h('div');
+    const qtyHead = h('h3');
+    let count;
+    function drawQty() {
+      const it = cur();
+      if (!it) return;
+      if (it.unit === 'kg') {
+        qtyHead.textContent = `${t('quantity')} (${t('kg')})`;
+        count = h('input', { type: 'text', inputmode: 'decimal', pattern: '[0-9]*[.,]?[0-9]*', autocomplete: 'off', id: 'qty', value: '', placeholder: '0,0', 'aria-label': t('kg') });
+        count.classList.add('qty-kg');
+        qtyBox.replaceChildren(count);
+      } else {
+        qtyHead.textContent = `${t('baskets')} (${t('basket_size', { g: it.grams })})`;
+        count = h('input', { type: 'number', inputmode: 'numeric', min: 0, id: 'qty', value: '0', 'aria-label': t('baskets') });
+        const step = (n) => () => { count.value = Math.max(0, (Number(count.value) || 0) + n); };
+        qtyBox.replaceChildren(h('div', { class: 'stepper' },
+          h('button', { class: 'secondary', onclick: step(-10), 'aria-label': '−10' }, '−10'),
+          h('button', { class: 'secondary', onclick: step(-1), 'aria-label': '−1' }, '−1'),
+          count,
+          h('button', { class: 'secondary', onclick: step(1), 'aria-label': '+1' }, '+1'),
+          h('button', { class: 'secondary', onclick: step(10), 'aria-label': '+10' }, '+10')));
+      }
+    }
+    const itemBox = choice(items, () => item, (v) => { item = v; }, t('product'), itemName);
+    const siteBox = choice(sites, () => site, (v) => { site = v; }, t('site'), siteName);
+    drawQty();
 
-    const count = h('input', { type: 'number', inputmode: 'numeric', min: 0, id: 'baskets', value: '0', 'aria-label': t('baskets') });
-    const step = (n) => () => { count.value = Math.max(0, (Number(count.value) || 0) + n); };
     const btn = h('button', { class: 'huge' }, t('register'));
     btn.addEventListener('click', busy(btn, async () => {
-      await api('POST', '/api/picks', { date: dateIn.value, site_id: site, baskets: Number(count.value) });
-      localStorage.setItem('lastSite', site);
-      toast(`${t('saved')}: ${count.value} ${t('basket_size', { g: S.meta.basket_grams })}`);
+      const r = await api('POST', '/api/picks', { date: dateIn.value, site_id: site, item_id: item, quantity: String(count.value).replace(',', '.') });
+      localStorage.setItem('lastSite', site); localStorage.setItem('lastItem', item);
+      toast(`${t('saved')}: ${qtyText({ ...r.pick, unit: cur().unit })}`);
       render();
     }));
 
@@ -253,7 +287,9 @@
     const list = mine.length ? h('ul', { class: 'list' }, mine.map((p) => {
       const del = h('button', { class: 'ghost', 'aria-label': t('delete') }, '✕');
       del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/picks/${p.id}`); render(); }));
-      return h('li', { class: 'spread' }, h('span', null, h('strong', null, `${p.baskets} `), t('basket_size', { g: p.basket_grams }), h('br'), h('span', { class: 'muted small' }, S.lang === 'en' ? p.site_en : p.site_no)),
+      return h('li', { class: 'spread' },
+        h('span', null, h('strong', null, S.lang === 'en' ? p.item_en : p.item_no), h('br'),
+          h('span', { class: 'small' }, qtyText(p)), h('span', { class: 'muted small' }, ` · ${S.lang === 'en' ? p.site_en : p.site_no}`)),
         h('span', { class: 'row' }, h('span', null, `${num(p.kg)} ${t('kg')}`), del));
     })) : h('p', { class: 'muted' }, t('no_entries'));
 
@@ -261,14 +297,9 @@
       h('h1', null, t('pick_title')),
       h('div', { class: 'card' },
         h('div', { class: 'field' }, h('label', { for: 'pdate' }, t('date')), dateIn),
+        items.length > 1 ? [h('h3', null, t('product')), itemBox] : null,
         h('h3', null, t('site')), siteBox,
-        h('h3', null, `${t('baskets')} (${t('basket_size', { g: S.meta.basket_grams })})`),
-        h('div', { class: 'stepper' },
-          h('button', { class: 'secondary', onclick: step(-10), 'aria-label': '−10' }, '−10'),
-          h('button', { class: 'secondary', onclick: step(-1), 'aria-label': '−1' }, '−1'),
-          count,
-          h('button', { class: 'secondary', onclick: step(1), 'aria-label': '+1' }, '+1'),
-          h('button', { class: 'secondary', onclick: step(10), 'aria-label': '+10' }, '+10')),
+        qtyHead, qtyBox,
         h('div', { class: 'stack' }, btn)),
       h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', null, t('today_picks')), h('strong', null, `${num(total)} ${t('kg')}`)), list));
   }
@@ -509,16 +540,23 @@
     const year = todayStr().slice(0, 4);
     const from = params.get('from') || `${year}-01-01`;
     const to = params.get('to') || todayStr();
-    const d = await api('GET', `/api/reports/picking?from=${from}&to=${to}`);
+    const itemSel = params.get('i') || '';
+    const d = await api('GET', `/api/reports/picking?from=${from}&to=${to}${itemSel ? '&item_id=' + itemSel : ''}`);
     const fromIn = h('input', { type: 'date', id: 'pfrom', value: from });
     const toIn = h('input', { type: 'date', id: 'pto', value: to });
-    const upd = () => go(`#/admin/plukk?from=${fromIn.value}&to=${toIn.value}`);
-    fromIn.addEventListener('change', upd); toIn.addEventListener('change', upd);
+    const itemIn = h('select', { id: 'pitem' }, h('option', { value: '' }, t('all_products')), d.items.map((i) => h('option', { value: i.item_id }, S.lang === 'en' ? i.name_en : i.name_no)));
+    itemIn.value = itemSel;
+    const upd = () => go(`#/admin/plukk?from=${fromIn.value}&to=${toIn.value}${itemIn.value ? '&i=' + itemIn.value : ''}`);
+    fromIn.addEventListener('change', upd); toIn.addEventListener('change', upd); itemIn.addEventListener('change', upd);
+    const itemSummary = d.items.filter((i) => i.kg > 0);
     const maxDay = Math.max(1, ...d.days.map((x) => x.kg));
     const bar = (v, max) => { const b = h('div', { class: 'bar' }); b.style.width = `${Math.max(1, (v / max) * 100)}%`; return h('div', { class: 'bar-track' }, b); };
     return layout('#/admin', back(), h('h1', null, t('admin_picking')),
       h('div', { class: 'card' }, h('div', { class: 'grid2' },
-        h('div', null, h('label', { for: 'pfrom' }, t('from')), fromIn), h('div', null, h('label', { for: 'pto' }, t('to')), toIn))),
+        h('div', null, h('label', { for: 'pfrom' }, t('from')), fromIn), h('div', null, h('label', { for: 'pto' }, t('to')), toIn)),
+        h('div', { class: 'field' }, h('label', { for: 'pitem' }, t('product')), itemIn)),
+      !itemSel && itemSummary.length > 1 ? h('div', { class: 'card' }, h('h2', null, t('pick_items')), h('table', null, h('tbody', null,
+        itemSummary.map((i) => h('tr', null, h('td', null, S.lang === 'en' ? i.name_en : i.name_no), h('td', { class: 'num' }, `${num(i.kg, 0)} ${t('kg')}`)))))) : null,
       h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('total_kg')), h('div', { class: 'big' }, `${num(d.total_kg, 0)} ${t('kg')}`), h('div', { class: 'muted' }, `${num(d.total_baskets, 0)} ${t('baskets_word')}`)),
       h('div', { class: 'card' }, h('h2', null, t('per_site')), h('div', { class: 'scroll-x' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, t('site')), h('th', { class: 'num' }, t('kg')), h('th', { class: 'num' }, t('plants')), h('th', { class: 'num' }, t('grams_per_plant')))),
@@ -625,12 +663,28 @@
       save.addEventListener('click', busy(save, async () => { await api('PATCH', `/api/sites/${s.id}`, { name_no: no.value, name_en: en.value, plants: plants.value, active: act.checked }); await loadMeta(); toast(t('saved')); }));
       return h('li', { class: 'stack' }, h('div', { class: 'grid2' }, no, en), plants, h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save));
     };
+    const itemRow = (it) => {
+      const no = h('input', { value: it.name_no, 'aria-label': t('name_no') });
+      const en = h('input', { value: it.name_en, 'aria-label': t('name_en') });
+      const unit = h('select', { 'aria-label': t('unit') }, h('option', { value: 'kurv' }, t('unit_kurv')), h('option', { value: 'kg' }, t('unit_kg')));
+      unit.value = it.unit;
+      const grams = h('input', { type: 'number', value: it.grams ?? 400, 'aria-label': t('grams_per_basket'), placeholder: t('grams_per_basket') });
+      const sync = () => { grams.hidden = unit.value !== 'kurv'; };
+      unit.addEventListener('change', sync); sync();
+      const act = h('input', { type: 'checkbox', checked: !!it.active });
+      const save = h('button', { class: 'secondary' }, t('save'));
+      save.addEventListener('click', busy(save, async () => { await api('PATCH', `/api/pick-items/${it.id}`, { name_no: no.value, name_en: en.value, unit: unit.value, grams: Number(grams.value), active: act.checked }); await loadMeta(); toast(t('saved')); }));
+      return h('li', { class: 'stack' }, h('div', { class: 'grid2' }, no, en), h('div', { class: 'grid2' }, unit, grams), h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save));
+    };
+    const newItem = h('button', { class: 'secondary block' }, '+ ', t('add'));
+    newItem.addEventListener('click', busy(newItem, async () => { const n = prompt(t('name_no')); if (!n) return; await api('POST', '/api/pick-items', { name_no: n, name_en: n, unit: 'kg' }); render(); }));
     const newJob = h('button', { class: 'secondary block' }, '+ ', t('add'));
     newJob.addEventListener('click', busy(newJob, async () => { const n = prompt(t('name_no')); if (!n) return; await api('POST', '/api/jobs', { name_no: n, name_en: n, company: 'toppe' }); render(); }));
     const newSite = h('button', { class: 'secondary block' }, '+ ', t('add'));
     newSite.addEventListener('click', busy(newSite, async () => { const n = prompt(t('name_no')); if (!n) return; await api('POST', '/api/sites', { name_no: n, name_en: n }); render(); }));
     return layout('#/admin', back(), h('h1', null, t('admin_setup')),
       h('div', { class: 'card' }, h('h2', null, t('jobs')), h('ul', { class: 'list' }, S.meta.jobs.map(jobRow)), newJob),
+      h('div', { class: 'card' }, h('h2', null, t('pick_items')), h('ul', { class: 'list' }, S.meta.items.map(itemRow)), newItem),
       h('div', { class: 'card' }, h('h2', null, t('sites')), h('ul', { class: 'list' }, S.meta.sites.map(siteRow)), newSite));
   }
 

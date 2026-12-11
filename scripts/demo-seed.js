@@ -15,7 +15,8 @@ const kari = add('Kari Nordmann', 'kari@demo.no', 'ansatt', 'toppe,baergen');
 const vu = add('Vu Duong', 'vu@demo.no', 'plukker', 'baergen', { agreement_type: 'gjennomsnitt', lang: 'en', employment_start: '2026-05-01' });
 const linh = add('Thi Linh Nguyen', 'linh@demo.no', 'plukker', 'baergen', { agreement_type: 'gjennomsnitt', lang: 'en', employment_start: '2026-05-01' });
 const te = db.prepare('INSERT INTO time_entries (user_id, job_id, start, end, status, created_by) VALUES (?,?,?,?,?,?)');
-const pk = db.prepare('INSERT INTO picks (user_id, date, site_id, baskets, basket_grams, created_by) VALUES (?,?,?,?,400,?)');
+const pk0 = db.prepare('INSERT INTO picks (user_id, date, site_id, item_id, baskets, basket_grams, kg, created_by) VALUES (?,?,?,1,?,400,?,?)');
+const pk = { run: (u, date, site, n, by) => pk0.run(u, date, site, n, n * 0.4, by) };
 const d = (s) => s;
 for (const day of ['01', '02', '03', '04', '07', '08', '09', '10', '11']) {
   const date = `2026-12-${day}`;
