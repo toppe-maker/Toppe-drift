@@ -6,7 +6,7 @@ const auth = require('../server/auth');
 
 let clock = '2027-06-07T07:00';
 const db = open(':memory:');
-const { server } = createApp(db, { now: () => clock, today: () => clock.slice(0, 10) });
+const { server } = createApp(db, { now: () => clock, today: () => clock.slice(0, 10), filesDir: require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'f-')) });
 let base;
 
 function mkUser(name, email, role, companies, extra = {}) {

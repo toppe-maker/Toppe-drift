@@ -124,10 +124,10 @@ function createApp(db, opts = {}) {
   }
 
   const routes = [];
-  const route = (method, pattern, handler, { auth: needAuth = true, manager = false, admin = false } = {}) => {
+  const route = (method, pattern, handler, { auth: needAuth = true, manager = false, admin = false, raw = 0 } = {}) => {
     const keys = [];
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, handler, needAuth, manager, admin });
+    routes.push({ method, re, keys, handler, needAuth, manager, admin, raw });
   };
 
   // ----- Innlogging -----
@@ -180,6 +180,8 @@ function createApp(db, opts = {}) {
     jobs: db.prepare('SELECT * FROM jobs ORDER BY sort, id').all(),
     sites: db.prepare('SELECT * FROM sites ORDER BY sort, id').all(),
     items: db.prepare('SELECT * FROM pick_items ORDER BY sort, id').all(),
+    areas: db.prepare('SELECT * FROM areas ORDER BY sort, id').all(),
+    people: db.prepare('SELECT id, name FROM users WHERE active = 1 ORDER BY name').all(),
     basket_grams: Number((db.prepare("SELECT value FROM settings WHERE key='basket_grams'").get() || {}).value || 400),
     today: today(),
     now: now(),
@@ -678,6 +680,10 @@ function createApp(db, opts = {}) {
     };
   }, { manager: true });
 
+  // ----- Fase 2 -----
+  require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
+    filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
+
   // ----- Ruting -----
   async function handleApi(req, res, url) {
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
@@ -688,10 +694,17 @@ function createApp(db, opts = {}) {
     const cookies = parseCookies(req);
     const token = cookies.drift_session;
     const user = auth.userFromToken(db, token);
+    if (r.needAuth && !user) throw new HttpError(401, 'not_logged_in');
+    let raw = null;
+    if (r.raw) {
+      const chunks = []; let size = 0;
+      for await (const c of req) { size += c.length; if (size > r.raw) throw new HttpError(413, 'too_large'); chunks.push(c); }
+      raw = Buffer.concat(chunks);
+    }
     const ctx = {
-      params, query: Object.fromEntries(url.searchParams), token, user,
+      params, query: Object.fromEntries(url.searchParams), token, user, raw, headers: req.headers,
       ip: req.socket.remoteAddress || '',
-      body: ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readJson(req) : {},
+      body: !r.raw && ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readJson(req) : {},
       cookies: [],
       setCookie(value, maxAge) {
         this.cookies.push(`drift_session=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`);
@@ -707,6 +720,14 @@ function createApp(db, opts = {}) {
     }
     const result = await r.handler(ctx);
     const headers = ctx.cookies.length ? { 'Set-Cookie': ctx.cookies } : {};
+    if (result && result.__stream) {
+      if (!fs.existsSync(result.__stream)) return send(res, 404, { error: 'not_found' });
+      res.writeHead(200, {
+        'Content-Type': result.__type, 'Cache-Control': 'private, max-age=86400',
+        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(result.__name)}`,
+      });
+      return fs.createReadStream(result.__stream).pipe(res);
+    }
     if (result && result.__raw !== undefined) {
       res.writeHead(200, { 'Content-Type': result.__type, 'Content-Disposition': `attachment; filename="${result.__file}"`, 'Cache-Control': 'no-store', ...headers });
       return res.end(result.__raw);

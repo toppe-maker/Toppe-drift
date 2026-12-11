@@ -21,7 +21,10 @@ if (process.argv[2] === 'create-admin') {
   process.exit(0);
 }
 
-const { server } = createApp(db, { secureCookies: process.env.SECURE_COOKIES === '1' });
+const { server } = createApp(db, {
+  secureCookies: process.env.SECURE_COOKIES === '1',
+  filesDir: process.env.FILES_DIR || path.join(path.dirname(DB_FILE), 'files'),
+});
 server.listen(PORT, () => console.log(`Driftsapp kjører på http://localhost:${PORT}`));
 
 // Rydd utløpte økter én gang i døgnet.

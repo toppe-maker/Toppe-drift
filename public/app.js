@@ -53,6 +53,7 @@
 
   function errText(err) {
     const code = err && err.code ? err.code : 'error_generic';
+    if (/^(missing|invalid)_field:/.test(code)) return t('required');
     const k = window.I18N.no['error_' + code] ? 'error_' + code : (window.I18N.no[code] ? code : 'error_generic');
     return t(k);
   }
@@ -104,7 +105,7 @@
       ['#/', '⌂', t('nav_home')],
       hasBaergen() ? ['#/plukk', '🍓', t('nav_pick')] : null,
       ['#/timer', '⏱', t('nav_time')],
-      ['#/fravaer', '☀', t('nav_absence')],
+      ['#/reg', '＋', t('nav_reg')],
       isMgr() ? ['#/admin', '⚙', t('nav_admin')] : null,
       ['#/meg', '☺', t('nav_me')],
     ].filter(Boolean);
@@ -219,7 +220,11 @@
       h('div', { class: 'grid2' },
         h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('today_total')), h('div', { class: 'big' }, `${num(today)} ${t('hours_short')}`)),
         h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('week_total')), h('div', { class: 'big' }, `${num(wk)} ${t('hours_short')}`))),
-      hasBaergen() ? h('a', { href: '#/plukk', class: 'btn secondary block' }, '🍓 ', t('pick_title')) : null);
+      h('div', { class: 'tiles' },
+        hasBaergen() ? h('a', { href: '#/plukk', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '🍓'), t('pick_title')) : null,
+        h('a', { href: '#/skjema?kind=sjekkliste', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '✅'), t('checklists')),
+        h('a', { href: '#/skjema?kind=avvik', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '⚠'), t('report_deviation')),
+        h('a', { href: '#/fravaer', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '☀'), t('absence_title'))));
   }
 
   // ---------- Plukk ----------
@@ -384,7 +389,8 @@
           mon < monday(todayStr()) ? h('a', { href: `#/timer?w=${addDays(mon, 7)}`, class: 'btn secondary' }, t('next_week')) : h('span')),
         h('p', { class: 'center muted' }, `${t('total')}: `, h('strong', null, `${num(sum, 2)} ${t('hours_short')}`)),
         list),
-      h('button', { class: 'block secondary', onclick: () => entryDialog(null, render) }, '+ ', t('add_manual')));
+      h('button', { class: 'block secondary', onclick: () => entryDialog(null, render) }, '+ ', t('add_manual')),
+      h('div', { class: 'stack' }), h('a', { class: 'btn secondary block', href: '#/fravaer' }, '☀ ', t('absence_title')));
   }
 
   // ---------- Fravær ----------
@@ -406,7 +412,7 @@
       toast(t('saved')); render();
     }));
     const badge = (s) => h('span', { class: 'badge ' + (s === 'approved' ? 'ok' : s === 'rejected' ? 'bad' : 'warn') }, t(s));
-    return layout('#/fravaer',
+    return layout('#/timer',
       h('h1', null, t('absence_title')),
       h('div', { class: 'notice' }, t('absence_info')),
       form,
@@ -432,16 +438,35 @@
   }
 
   // ---------- Admin ----------
-  function viewAdminMenu() {
-    const links = [
-      ['#/admin/godkjenning', t('admin_approve')],
-      ['#/admin/fravaer', t('admin_absence')],
-      ['#/admin/rapport', t('admin_report')],
-      ['#/admin/plukk', t('admin_picking')],
-      isAdmin() ? ['#/admin/ansatte', t('admin_users')] : null,
-      isAdmin() ? ['#/admin/oppsett', t('admin_setup')] : null,
-    ].filter(Boolean);
-    return layout('#/admin', h('h1', null, t('nav_admin')), h('div', { class: 'admin-menu' }, links.map(([href, label]) => h('a', { href }, label, h('span', { 'aria-hidden': 'true' }, '›')))));
+  async function viewAdminMenu() {
+    const c = await api('GET', '/api/admin/counts').catch(() => ({}));
+    const badge = (n, cls) => (n ? h('span', { class: 'badge ' + (cls || 'warn') }, n) : null);
+    const sec = (head, links) => [h('h2', null, head), h('div', { class: 'admin-menu' }, links.filter(Boolean).map(([href, label, b]) => h('a', { href }, h('span', null, label), h('span', { class: 'row' }, b || null, h('span', { 'aria-hidden': 'true' }, '›')))))];
+    return layout('#/admin', h('h1', null, t('nav_admin')),
+      ...sec(t('nav_time'), [
+        ['#/admin/godkjenning', t('admin_approve'), badge(c.pending_hours)],
+        ['#/admin/fravaer', t('admin_absence'), badge(c.pending_absence)],
+        ['#/admin/rapport', t('admin_report')],
+        ['#/admin/plukk', t('admin_picking')],
+      ]),
+      ...sec(t('reg_title'), [
+        ['#/admin/innsendinger?kind=avvik', t('deviation'), badge(c.open_avvik, 'bad')],
+        ['#/admin/innsendinger?kind=sjekkliste&f=1', t('checklists'), badge(c.flagged, 'bad')],
+        ['#/admin/opplaering', t('training_overview')],
+        isAdmin() ? ['#/admin/skjema', t('forms_admin')] : null,
+        isAdmin() ? ['#/admin/plantevern', t('products_admin')] : null,
+        isAdmin() ? ['#/admin/gjodselplaner', t('plans_admin')] : null,
+      ]),
+      ...sec(t('exports'), [
+        ['/api/spray?format=csv', `${t('spraying')} (CSV)`],
+        ['/api/fert?format=csv', `${t('fertilizing')} (CSV)`],
+        ['/api/samples?format=csv', `${t('samples')} (CSV)`],
+      ]),
+      ...(isAdmin() ? sec(t('admin_setup'), [
+        ['#/admin/ansatte', t('admin_users')],
+        ['#/admin/oppsett', t('admin_setup')],
+        ['#/admin/omrader', t('areas_admin')],
+      ]) : []));
   }
 
   const back = () => h('p', null, h('a', { href: '#/admin' }, '← ', t('nav_admin')));
@@ -688,6 +713,590 @@
       h('div', { class: 'card' }, h('h2', null, t('sites')), h('ul', { class: 'list' }, S.meta.sites.map(siteRow)), newSite));
   }
 
+  // =====================================================================
+  // ---------- Fase 2: skjemaer, journaler, plantevern, gjødsel, prøver ----------
+  // =====================================================================
+  const title = (o) => (S.lang === 'en' ? o.title_en || o.title_no : o.title_no);
+  const lbl = (f) => (S.lang === 'en' ? f.label_en || f.label_no : f.label_no);
+  const opts = (f) => (S.lang === 'en' ? f.options_en || f.options_no : f.options_no);
+  const areaName = (id) => { const a = S.meta.areas.find((x) => x.id === id); return a ? a.name : ''; };
+  const activeAreas = () => S.meta.areas.filter((a) => a.active);
+  const field = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('div', { class: 'small muted' }, hint) : null);
+  const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
+  const fmtDT = (s) => { const d = new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z')); return d.toLocaleString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+
+  function areaSelect(id, value, filter) {
+    const list = activeAreas().filter((a) => !filter || filter(a));
+    const groups = ['veksthus', 'tunnel', 'ute'].map((k) => {
+      const items = list.filter((a) => a.kind === k);
+      return items.length ? h('optgroup', { label: t('ak_' + k) }, items.map((a) => h('option', { value: a.id }, a.name))) : null;
+    });
+    const sel = h('select', { id }, h('option', { value: '' }, t('choose')), groups);
+    if (value) sel.value = value;
+    return sel;
+  }
+
+  // Bilder skaleres ned til maks 1600 px før opplasting, PDF sendes som den er.
+  async function uploadFile(file) {
+    let blob = file, type = file.type || 'application/octet-stream';
+    if (/^image\/(jpeg|png|webp)$/.test(type)) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+        type = 'image/jpeg';
+      } catch { /* last opp originalen */ }
+    }
+    const res = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': type, 'X-Filename': encodeURIComponent(file.name || 'bilde.jpg') }, body: blob });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(j.error || 'error_generic', res.status);
+    return j.file;
+  }
+
+  function photoInput(id, multiple = true) {
+    const ids = [];
+    const thumbs = h('div', { class: 'thumbs' });
+    const status = h('span', { class: 'small muted' });
+    const input = h('input', { type: 'file', id, accept: 'image/*', capture: 'environment', class: 'visually-hidden', multiple: multiple ? true : null });
+    const btn = h('label', { for: id, class: 'btn secondary' }, '📷 ', t('add_photo'));
+    input.addEventListener('change', async () => {
+      for (const f of input.files) {
+        status.textContent = t('uploading');
+        try {
+          const up = await uploadFile(f);
+          ids.push(up.id);
+          thumbs.append(h('img', { src: `/api/files/${up.id}`, alt: '', class: 'thumb' }));
+        } catch (e) { toast(errText(e), true); }
+      }
+      status.textContent = ''; input.value = '';
+    });
+    return { el: h('div', { class: 'stack' }, h('div', { class: 'row' }, btn, status), input, thumbs), get: () => ids.slice() };
+  }
+
+  function fileInput(id, accept) {
+    let fileId = null;
+    const status = h('span', { class: 'small muted' });
+    const input = h('input', { type: 'file', id, accept: accept || 'application/pdf,image/*', class: 'visually-hidden' });
+    input.addEventListener('change', async () => {
+      const f = input.files[0]; if (!f) return;
+      status.textContent = t('uploading');
+      try { const up = await uploadFile(f); fileId = up.id; status.textContent = '✓ ' + up.name; } catch (e) { status.textContent = ''; toast(errText(e), true); }
+    });
+    return { el: h('div', { class: 'row' }, h('label', { for: id, class: 'btn secondary' }, '⬆ ', t('upload')), status, input), get: () => fileId };
+  }
+
+  function signaturePad(id) {
+    const canvas = h('canvas', { id, class: 'sigpad', 'aria-label': t('sign_here') });
+    let drawn = false, drawing = false, ctx2;
+    const setup = () => {
+      const r = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(r.width * dpr)); canvas.height = Math.max(1, Math.round(r.height * dpr));
+      ctx2 = canvas.getContext('2d'); ctx2.scale(dpr, dpr);
+      ctx2.lineWidth = 2.4; ctx2.lineCap = 'round'; ctx2.lineJoin = 'round'; ctx2.strokeStyle = '#1f2420';
+      drawn = false;
+    };
+    const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener('pointerdown', (e) => { if (!ctx2) setup(); drawing = true; canvas.setPointerCapture(e.pointerId); const [x, y] = pos(e); ctx2.beginPath(); ctx2.moveTo(x, y); });
+    canvas.addEventListener('pointermove', (e) => { if (!drawing) return; const [x, y] = pos(e); ctx2.lineTo(x, y); ctx2.stroke(); drawn = true; });
+    const stop = () => { drawing = false; };
+    canvas.addEventListener('pointerup', stop); canvas.addEventListener('pointercancel', stop);
+    requestAnimationFrame(() => requestAnimationFrame(setup));
+    const clear = h('button', { class: 'ghost', type: 'button', onclick: () => setup() }, t('clear'));
+    return { el: h('div', null, canvas, h('div', { class: 'spread small muted' }, h('span', null, t('sign_here')), clear)), get: () => (drawn ? canvas.toDataURL('image/png') : null) };
+  }
+
+  function choiceButtons(id, options, onChange) {
+    let value = null;
+    const box = h('div', { class: 'choices', role: 'radiogroup', id });
+    const draw = () => box.replaceChildren(...options.map(([v, label]) => h('button', {
+      type: 'button', class: 'choice' + (v === value ? ' selected' : ''), role: 'radio', 'aria-checked': String(v === value),
+      onclick: () => { value = value === v ? null : v; draw(); if (onChange) onChange(value); },
+    }, label)));
+    draw();
+    return { el: box, get: () => value };
+  }
+
+  // Ett felt i et skjema -> { el, get }
+  function formField(f) {
+    const id = 'f_' + f.id;
+    let ctl;
+    switch (f.type) {
+      case 'info': return { el: h('div', { class: 'notice' }, lbl(f)), get: () => undefined };
+      case 'yesno': ctl = choiceButtons(id, [['ja', t('yes')], ['nei', t('no')]]); break;
+      case 'choice': ctl = choiceButtons(id, opts(f).map((o, i) => [i, o])); break;
+      case 'number': { const el = h('input', { type: 'text', inputmode: 'decimal', id, autocomplete: 'off' }); ctl = { el, get: () => el.value.trim() }; break; }
+      case 'text': { const el = h('input', { type: 'text', id, maxlength: 500 }); ctl = { el, get: () => el.value.trim() }; break; }
+      case 'longtext': { const el = h('textarea', { id, rows: 3, maxlength: 5000 }); ctl = { el, get: () => el.value.trim() }; break; }
+      case 'date': { const el = h('input', { type: 'date', id, value: todayStr() }); ctl = { el, get: () => el.value }; break; }
+      case 'photo': ctl = photoInput(id); break;
+      case 'signature': ctl = signaturePad(id); break;
+      case 'user': {
+        const el = h('select', { id }, h('option', { value: '' }, t('choose')), S.meta.people.filter((p) => p.id !== S.user.id || f.id !== 'trener').map((p) => h('option', { value: p.id }, p.name)));
+        ctl = { el, get: () => (el.value ? Number(el.value) : '') }; break;
+      }
+      default: return { el: h('div'), get: () => undefined };
+    }
+    const hint = S.lang === 'en' ? f.hint_en : f.hint_no;
+    const wrap = h('div', { class: 'field qfield', 'data-field': f.id },
+      h('label', { for: id }, lbl(f), f.required ? h('span', { class: 'req', 'aria-label': t('required') }, ' *') : null),
+      hint ? h('div', { class: 'small muted' }, hint) : null, ctl.el);
+    return { el: wrap, get: ctl.get, f };
+  }
+
+  function answerText(f, v, sub) {
+    if (v === undefined || v === null || v === '') return h('span', { class: 'muted' }, '–');
+    switch (f.type) {
+      case 'yesno': return v === 'ja' ? t('yes') : t('no');
+      case 'choice': return opts(f)[v] ?? String(v);
+      case 'photo': return h('div', { class: 'thumbs' }, (Array.isArray(v) ? v : [v]).map((id) => h('a', { href: `/api/files/${id}`, target: '_blank', rel: 'noopener' }, h('img', { src: `/api/files/${id}`, alt: '', class: 'thumb' }))));
+      case 'signature': return v === 'signert' ? '✓ ' + t('signed') : h('img', { src: v, alt: t('signed'), class: 'sigimg' });
+      case 'user': return (sub && sub.user_names && sub.user_names[f.id]) || (S.meta.people.find((p) => p.id === v) || {}).name || String(v);
+      case 'date': return fmtD(v);
+      default: return String(v);
+    }
+  }
+
+  // ----- Registrer-meny -----
+  async function viewReg() {
+    let counts = {};
+    if (isMgr()) counts = await api('GET', '/api/admin/counts').catch(() => ({}));
+    const tile = (href, ico, label, extra) => h('a', { href, class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, ico), h('span', null, label), extra || null);
+    return layout('#/reg', h('h1', null, t('reg_title')),
+      h('div', { class: 'tiles' },
+        tile('#/skjema?kind=sjekkliste', '✅', t('checklists')),
+        tile('#/skjema?kind=avvik', '⚠', t('report_deviation'), counts.open_avvik ? h('span', { class: 'badge bad' }, counts.open_avvik) : null),
+        tile('#/skjema?kind=opplaering', '🎓', t('training')),
+        tile('#/sproyting', '💧', t('spraying')),
+        tile('#/gjodsling', '🌱', t('fertilizing')),
+        tile('#/prover', '🧪', t('samples')),
+        tile('#/plantevern', '📄', t('products')),
+        tile('#/mine', '🗂', t('my_submissions'))));
+  }
+
+  async function viewFormList() {
+    const kind = qs().get('kind') || 'sjekkliste';
+    const forms = (await api('GET', '/api/forms')).forms.filter((f) => f.kind === kind);
+    const head = { sjekkliste: t('checklists'), avvik: t('deviation'), opplaering: t('training') }[kind];
+    if (kind === 'avvik' && forms.length === 1) { go(`#/skjema/fyll?id=${forms[0].id}`); return []; }
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, head),
+      h('div', { class: 'admin-menu' }, forms.map((f) => h('a', { href: `#/skjema/fyll?id=${f.id}` }, h('span', null, title(f), f.frequency ? h('span', { class: 'small muted' }, ` · ${f.frequency}`) : null), h('span', { 'aria-hidden': 'true' }, '›')))),
+      kind === 'opplaering' ? h('p', { class: 'small muted' }, h('a', { href: '#/mine?kind=opplaering' }, t('my_submissions'))) : null);
+  }
+
+  async function viewFormFill() {
+    const id = Number(qs().get('id'));
+    const form = (await api('GET', `/api/forms/${id}`)).form;
+    const ctls = form.fields.map(formField);
+    const intro = S.lang === 'en' ? form.intro_en || form.intro_no : form.intro_no;
+    const msg = h('div');
+    const btn = h('button', { class: 'huge' }, t('submit'));
+    btn.addEventListener('click', busy(btn, async () => {
+      msg.replaceChildren();
+      document.querySelectorAll('.qfield.missing').forEach((e) => e.classList.remove('missing'));
+      const data = {};
+      for (const c of ctls) if (c.f) { const v = c.get(); if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) data[c.f.id] = v; }
+      try {
+        const r = await api('POST', `/api/forms/${id}/submit`, { data });
+        toast(r.flagged ? `${t('submitted')} – ${t('flagged')}` : t('submitted'), r.flagged);
+        go(form.kind === 'avvik' ? '#/mine?kind=avvik' : '#/reg');
+      } catch (e) {
+        const m = /^(missing|invalid)_field:(.+)$/.exec(e.code || '');
+        if (m) {
+          const el = document.querySelector(`.qfield[data-field="${m[2]}"]`);
+          if (el) { el.classList.add('missing'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          msg.replaceChildren(h('div', { class: 'notice error' }, t('required')));
+          return;
+        }
+        throw e;
+      }
+    }));
+    return layout('#/reg', h('p', null, h('a', { href: `#/skjema?kind=${form.kind}` }, '← ', t('kind_' + form.kind))), h('h1', null, title(form)),
+      intro ? h('div', { class: 'notice' }, intro) : null,
+      h('div', { class: 'card' }, ctls.map((c) => c.el)), msg, btn);
+  }
+
+  async function viewMine() {
+    const kind = qs().get('kind') || '';
+    const subs = (await api('GET', `/api/submissions${kind ? '?kind=' + kind : ''}`)).submissions.filter((s) => s.user_id === S.user.id);
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('my_submissions')),
+      h('div', { class: 'card' }, subs.length ? h('ul', { class: 'list' }, subs.map((s) => h('li', null, h('a', { href: `#/innsending?id=${s.id}`, class: 'spread plain' },
+        h('span', null, h('strong', null, s.template_title), h('br'), h('span', { class: 'small muted' }, fmtDT(s.created_at))),
+        h('span', { class: 'row' }, s.status ? h('span', { class: 'badge ' + (s.status === 'lukket' ? 'ok' : 'warn') }, t(s.status)) : null, s.flagged ? h('span', { class: 'badge bad' }, '!') : null))))) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  async function viewSubmission() {
+    const s = (await api('GET', `/api/submissions/${Number(qs().get('id'))}`)).submission;
+    const rows = s.fields.filter((f) => f.type !== 'info').map((f) => h('div', { class: 'answer' }, h('div', { class: 'small muted' }, lbl(f)), h('div', null, answerText(f, s.data[f.id], s))));
+    let handling = null;
+    if (s.kind === 'avvik' || s.flagged || isMgr()) {
+      const parts = [h('h2', null, t('handled'))];
+      if (s.status) parts.push(h('p', null, `${t('status')}: `, h('span', { class: 'badge ' + (s.status === 'lukket' ? 'ok' : 'warn') }, t(s.status))));
+      if (s.handled_note) parts.push(h('p', null, s.handled_note, h('br'), h('span', { class: 'small muted' }, `${s.handled_by_name || ''} · ${s.handled_at ? fmtDT(s.handled_at) : ''}`)));
+      if (isMgr()) {
+        const note = h('textarea', { id: 'hnote', rows: 2 }, '');
+        note.value = s.handled_note || '';
+        const st = h('select', { id: 'hstatus' }, h('option', { value: '' }, '–'), ['apen', 'under_arbeid', 'lukket'].map((x) => h('option', { value: x }, t(x))));
+        st.value = s.status || '';
+        const save = h('button', null, t('save'));
+        save.addEventListener('click', busy(save, async () => {
+          await api('PATCH', `/api/submissions/${s.id}`, { status: st.value || null, handled_note: note.value, flagged: s.kind === 'avvik' ? undefined : (st.value === 'lukket' ? false : undefined) });
+          toast(t('saved')); render();
+        }));
+        parts.push(field('hstatus', t('status'), st), field('hnote', t('handled_note'), note), save);
+      }
+      handling = h('div', { class: 'card' }, parts);
+    }
+    return layout(isMgr() ? '#/admin' : '#/reg', h('p', null, h('a', { href: 'javascript:history.back()' }, '← ', t('close'))),
+      h('h1', null, s.template_title),
+      h('p', { class: 'muted' }, `${s.user_name} · ${fmtDT(s.created_at)}`, s.flagged ? h('span', { class: 'badge bad' }, ' ' + t('flagged')) : null),
+      h('div', { class: 'card stack' }, rows), handling);
+  }
+
+  // ----- Sprøyting -----
+  async function viewSpray() {
+    const [prods, list] = await Promise.all([api('GET', '/api/products'), api('GET', `/api/spray?from=${addDays(todayStr(), -120)}`)]);
+    const products = prods.products.filter((p) => p.active);
+    const date = h('input', { type: 'date', id: 'sdate', value: todayStr(), max: todayStr() });
+    const area = areaSelect('sarea', localStorage.getItem('lastSprayArea'));
+    const crop = h('input', { type: 'text', id: 'scrop' });
+    area.addEventListener('change', () => { const a = S.meta.areas.find((x) => x.id === Number(area.value)); if (a && a.crop && !crop.value) crop.value = a.crop; });
+    const pest = h('input', { type: 'text', id: 'spest' });
+    const prod = h('select', { id: 'sprod' }, h('option', { value: '' }, t('choose')), products.map((p) => h('option', { value: p.id }, `${p.name}${p.phi_days != null ? ` (${p.phi_days} d)` : ''}`)), h('option', { value: 'other' }, t('other_product')));
+    const other = h('input', { type: 'text', id: 'sother', placeholder: t('other_product') });
+    other.hidden = true;
+    const phi = h('input', { type: 'text', inputmode: 'numeric', id: 'sphi' });
+    const sheet = h('div', { class: 'small' });
+    prod.addEventListener('change', () => {
+      other.hidden = prod.value !== 'other';
+      const p = products.find((x) => x.id === Number(prod.value));
+      phi.value = p && p.phi_days != null ? p.phi_days : '';
+      sheet.replaceChildren(p ? (p.datasheet_id ? h('a', { href: `/api/files/${p.datasheet_id}`, target: '_blank', rel: 'noopener' }, '📄 ', t('datasheet')) : h('span', { class: 'muted' }, t('no_datasheet'))) : '');
+    });
+    const dose = h('input', { type: 'text', id: 'sdose' });
+    const liq = h('input', { type: 'text', inputmode: 'decimal', id: 'sliq' });
+    const bio = h('textarea', { id: 'sbio', rows: 2 });
+    const note = h('textarea', { id: 'snote', rows: 2 });
+    const photos = photoInput('sphoto');
+    const btn = h('button', { class: 'huge' }, t('register'));
+    btn.addEventListener('click', busy(btn, async () => {
+      const body = { date: date.value, area_id: area.value ? Number(area.value) : null, crop: crop.value, pest: pest.value, dose: dose.value, liquid_l: liq.value, phi_days: phi.value, bio_assessment: bio.value, note: note.value, photo_ids: photos.get() };
+      if (prod.value === 'other') body.product_text = other.value; else if (prod.value) body.product_id = Number(prod.value);
+      const r = await api('POST', '/api/spray', body);
+      localStorage.setItem('lastSprayArea', area.value);
+      toast(r.spray.harvest_ok ? `${t('saved')} – ${t('harvest_ok')}: ${fmtD(r.spray.harvest_ok)}` : t('saved'));
+      render();
+    }));
+    const recent = list.spray.slice(0, 30);
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('spraying')),
+      h('div', { class: 'card' },
+        h('div', { class: 'grid2' }, field('sdate', t('date'), date), field('sarea', t('area'), area)),
+        h('div', { class: 'grid2' }, field('scrop', t('crop'), crop), field('spest', t('pest'), pest)),
+        field('sprod', t('product_used'), h('div', { class: 'stack' }, prod, other, sheet)),
+        h('div', { class: 'grid2' }, field('sdose', t('dose'), dose), field('sliq', t('liquid_l'), liq)),
+        field('sphi', t('phi'), phi),
+        field('sbio', t('bio_assessment'), bio), field('snote', t('note'), note),
+        h('div', { class: 'field' }, h('label', null, t('photos')), photos.el), btn),
+      h('div', { class: 'card' }, h('h2', null, t('recent')), recent.length ? h('ul', { class: 'list' }, recent.map((r) => {
+        const blocked = r.harvest_ok && r.harvest_ok > todayStr();
+        return h('li', null, h('div', { class: 'spread' }, h('strong', null, `${fmtD(r.date)} · ${r.area_name || ''}`), blocked ? h('span', { class: 'badge bad' }, `${t('harvest_ok')} ${fmtD(r.harvest_ok)}`) : (r.harvest_ok ? h('span', { class: 'badge ok' }, `${t('harvest_ok')} ${fmtD(r.harvest_ok)}`) : null)),
+          h('div', { class: 'small' }, `${r.product_name || ''}${r.dose ? ' · ' + r.dose : ''}${r.pest ? ' · ' + r.pest : ''}`), h('div', { class: 'small muted' }, r.user_name));
+      })) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  async function viewProducts() {
+    const products = (await api('GET', '/api/products')).products.filter((p) => p.active);
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('products')),
+      h('div', { class: 'card' }, h('ul', { class: 'list' }, products.map((p) => h('li', null,
+        h('div', { class: 'spread' }, h('strong', null, p.name), h('span', { class: 'badge' }, t('pk_' + p.kind))),
+        h('div', { class: 'small muted' }, [p.ingredient, p.reg_no ? `${t('reg_no')} ${p.reg_no}` : null, p.phi_days != null ? `${t('phi')}: ${p.phi_days}` : null].filter(Boolean).join(' · ')),
+        p.note ? h('div', { class: 'small' }, p.note) : null,
+        h('div', { class: 'row small' },
+          p.datasheet_id ? h('a', { href: `/api/files/${p.datasheet_id}`, target: '_blank', rel: 'noopener' }, '📄 ', t('datasheet')) : h('span', { class: 'muted' }, t('no_datasheet')),
+          p.label_id ? h('a', { href: `/api/files/${p.label_id}`, target: '_blank', rel: 'noopener' }, '🏷 ', t('label')) : null))))));
+  }
+
+  // ----- Gjødsling -----
+  async function viewFert() {
+    const [plansR, list] = await Promise.all([api('GET', '/api/fert-plans'), api('GET', `/api/fert?from=${addDays(todayStr(), -120)}`)]);
+    const plans = plansR.plans.filter((p) => p.active);
+    const date = h('input', { type: 'date', id: 'gdate', value: todayStr(), max: todayStr() });
+    const planSel = h('select', { id: 'gplan' }, plans.map((p) => h('option', { value: p.id }, p.name)), h('option', { value: 'manual' }, t('manual')));
+    const last = localStorage.getItem('lastFertPlan'); if (last && [...planSel.options].some((o) => o.value === last)) planSel.value = last;
+    const itemBox = h('div');
+    const recipe = h('div', { class: 'recipe small' });
+    const manual = h('textarea', { id: 'gmanual', rows: 3 });
+    const area = areaSelect('garea');
+    const ec = h('input', { type: 'text', inputmode: 'decimal', id: 'gec' });
+    const ph = h('input', { type: 'text', inputmode: 'decimal', id: 'gph' });
+    const kg = h('input', { type: 'text', inputmode: 'decimal', id: 'gkg' });
+    const note = h('input', { type: 'text', id: 'gnote' });
+    let itemSel = null;
+    const drawPlan = () => {
+      const p = plans.find((x) => x.id === Number(planSel.value));
+      recipe.replaceChildren();
+      if (!p) { itemSel = null; itemBox.replaceChildren(field('gmanual', t('what_done'), manual)); return; }
+      itemSel = h('select', { id: 'gitem' }, h('option', { value: '' }, t('choose')), p.items.filter((i) => !/oppslag/i.test(i.label)).map((i) => h('option', { value: i.id }, i.label)));
+      itemSel.addEventListener('change', () => {
+        const it = p.items.find((i) => i.id === Number(itemSel.value));
+        recipe.replaceChildren(it ? h('div', null, it.details || '', it.kg_per_daa && it.daa ? h('div', { class: 'muted' }, `${t('calc_kg')}: ${num(it.kg_per_daa * it.daa, 1)} kg (${num(it.daa)} daa)`) : null) : '');
+        if (it && it.area_id) area.value = it.area_id;
+      });
+      const look = p.items.find((i) => /oppslag/i.test(i.label));
+      itemBox.replaceChildren(...[field('gitem', t('plan_item'), itemSel), recipe, look ? h('details', { class: 'small' }, h('summary', null, t('lookup')), h('div', { class: 'recipe' }, look.details)) : null,
+        p.file_id ? h('p', { class: 'small' }, h('a', { href: `/api/files/${p.file_id}`, target: '_blank', rel: 'noopener' }, '📄 ', p.name)) : null].filter(Boolean));
+    };
+    planSel.addEventListener('change', drawPlan); drawPlan();
+    const btn = h('button', { class: 'huge' }, t('register'));
+    btn.addEventListener('click', busy(btn, async () => {
+      const body = { date: date.value, area_id: area.value ? Number(area.value) : null, ec: ec.value, ph: ph.value, total_kg: kg.value, note: note.value };
+      if (itemSel) body.plan_item_id = itemSel.value ? Number(itemSel.value) : null; else body.manual_text = manual.value;
+      if (itemSel && !itemSel.value) { body.plan_item_id = null; body.manual_text = ''; }
+      await api('POST', '/api/fert', body);
+      localStorage.setItem('lastFertPlan', planSel.value);
+      toast(t('saved')); render();
+    }));
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('fertilizing')),
+      h('div', { class: 'card' }, field('gdate', t('date'), date), field('gplan', t('plan'), planSel), itemBox, field('garea', t('area'), area),
+        h('div', { class: 'grid2' }, field('gec', t('ec'), ec), field('gph', t('ph'), ph)), field('gkg', t('total_kg'), kg), field('gnote', t('note'), note), btn),
+      h('div', { class: 'card' }, h('h2', null, t('recent')), list.fert.length ? h('ul', { class: 'list' }, list.fert.slice(0, 30).map((r) => h('li', null,
+        h('div', { class: 'spread' }, h('strong', null, `${fmtD(r.date)} · ${r.item_label || t('manual')}`), r.total_kg ? h('span', null, `${num(r.total_kg)} kg`) : null),
+        h('div', { class: 'small' }, r.manual_text || (r.recipe || '').split('\n')[0]),
+        h('div', { class: 'small muted' }, [r.area_name, r.ec != null ? `EC ${num(r.ec, 2)}` : null, r.ph != null ? `pH ${num(r.ph, 2)}` : null, r.user_name].filter(Boolean).join(' · '))))) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  // ----- Prøver -----
+  async function viewSamples() {
+    const p = qs();
+    const areaF = p.get('a') || '';
+    const data = await api('GET', `/api/samples${areaF ? '?area_id=' + areaF : ''}`);
+    const types = t('sample_types').split('|');
+    const date = h('input', { type: 'date', id: 'pdate2', value: todayStr(), max: todayStr() });
+    const type = h('select', { id: 'ptype' }, h('option', { value: '' }, t('choose')), types.map((x) => h('option', { value: x }, x)));
+    const area = areaSelect('parea');
+    const crop = h('input', { type: 'text', id: 'pcrop' });
+    const lab = h('input', { type: 'text', id: 'plab' });
+    const ref = h('input', { type: 'text', id: 'pref' });
+    const file = fileInput('pfile');
+    const note = h('textarea', { id: 'pnote', rows: 2 });
+    const valIn = {};
+    const grid = h('div', { class: 'valgrid' }, data.keys.map((k) => { valIn[k] = h('input', { type: 'text', inputmode: 'decimal', id: 'v_' + k, 'aria-label': k }); return h('label', { class: 'val' }, h('span', null, k), valIn[k]); }));
+    const btn = h('button', { class: 'huge' }, t('register'));
+    btn.addEventListener('click', busy(btn, async () => {
+      const values = {}; for (const k of data.keys) if (valIn[k].value.trim()) values[k] = valIn[k].value.trim();
+      await api('POST', '/api/samples', { date: date.value, type: type.value, area_id: area.value ? Number(area.value) : null, crop: crop.value, lab: lab.value, ref: ref.value, file_id: file.get(), values, note: note.value });
+      toast(t('saved')); render();
+    }));
+    // Utvikling for EC og pH (siste målinger) som små søyler
+    const series = (key) => data.samples.filter((s) => s.values[key] != null).slice(0, 20).reverse();
+    const spark = (key) => {
+      const list = series(key); if (list.length < 2) return null;
+      const max = Math.max(...list.map((s) => s.values[key]));
+      return h('div', { class: 'card' }, h('h3', null, `${key} – ${S.lang === 'en' ? 'latest' : 'siste'} ${list.length}`), h('div', { class: 'spark' }, list.map((s) => {
+        const b = h('div', { class: 'sbar', title: `${fmtD(s.date)}: ${s.values[key]}` }); b.style.height = `${Math.max(4, (s.values[key] / max) * 100)}%`;
+        return h('div', { class: 'scol' }, b, h('span', { class: 'small' }, num(s.values[key], 2)));
+      })));
+    };
+    const filt = areaSelect('pfilter', areaF); filt.addEventListener('change', () => go(`#/prover${filt.value ? '?a=' + filt.value : ''}`));
+    filt.options[0].textContent = t('all');
+    return layout('#/reg', h('p', null, h('a', { href: '#/reg' }, '← ', t('reg_title'))), h('h1', null, t('samples')),
+      h('div', { class: 'card' },
+        h('div', { class: 'grid2' }, field('pdate2', t('date'), date), field('ptype', t('sample_type'), type)),
+        h('div', { class: 'grid2' }, field('parea', t('area'), area), field('pcrop', t('crop'), crop)),
+        h('div', { class: 'grid2' }, field('plab', t('lab'), lab), field('pref', t('ref'), ref)),
+        h('div', { class: 'field' }, h('label', null, t('report_file')), file.el),
+        h('div', { class: 'field' }, h('label', null, t('values')), grid),
+        field('pnote', t('note'), note), btn),
+      h('div', { class: 'card' }, field('pfilter', t('area'), filt)),
+      spark('EC'), spark('pH'),
+      h('div', { class: 'card' }, h('h2', null, t('recent')), data.samples.length ? h('ul', { class: 'list' }, data.samples.slice(0, 40).map((s) => h('li', null,
+        h('div', { class: 'spread' }, h('strong', null, `${fmtD(s.date)} · ${s.type}`), s.file_id ? h('a', { href: `/api/files/${s.file_id}`, target: '_blank', rel: 'noopener' }, '📄') : null),
+        h('div', { class: 'small' }, Object.entries(s.values).map(([k, v]) => `${k} ${num(v, 2)}`).join(' · ')),
+        h('div', { class: 'small muted' }, [s.area_name, s.lab, s.source && s.source !== 'manuell' ? t('from_checklist') : null, s.user_name].filter(Boolean).join(' · '))))) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  // ----- Admin: skjemaer -----
+  async function viewAdminForms() {
+    const forms = (await api('GET', '/api/forms?all=1')).forms;
+    const group = (kind) => h('div', { class: 'card' }, h('h2', null, t('kind_' + kind)), h('ul', { class: 'list' }, forms.filter((f) => f.kind === kind).map((f) => h('li', { class: 'spread' },
+      h('span', null, h('strong', null, f.title_no), f.active ? null : h('span', { class: 'badge bad' }, t('inactive')), h('br'), h('span', { class: 'small muted' }, `${f.fields.length} ${t('fields').toLowerCase()}${f.frequency ? ' · ' + f.frequency : ''}`)),
+      h('span', { class: 'row' }, h('a', { class: 'btn secondary', href: `#/admin/innsendinger?tpl=${f.id}` }, t('submissions')), h('a', { class: 'btn ghost', href: `#/admin/skjema/rediger?id=${f.id}` }, t('edit')))))));
+    return layout('#/admin', back(), h('h1', null, t('forms_admin')),
+      h('a', { class: 'btn block', href: '#/admin/skjema/rediger' }, '+ ', t('new_form')), h('div', { class: 'stack' }),
+      group('sjekkliste'), group('opplaering'), group('avvik'));
+  }
+
+  async function viewAdminFormEdit() {
+    const id = Number(qs().get('id')) || null;
+    const form = id ? (await api('GET', `/api/forms/${id}`)).form : { kind: 'sjekkliste', title_no: '', title_en: '', fields: [], active: 1 };
+    const fields = form.fields.map((f) => ({ ...f, options_no: (f.options_no || []).join('\n'), options_en: (f.options_en || []).join('\n') }));
+    const kind = h('select', { id: 'tkind' }, ['sjekkliste', 'opplaering', 'avvik'].map((k) => h('option', { value: k }, t('kind_' + k)))); kind.value = form.kind;
+    const tno = h('input', { id: 'ttno', value: form.title_no });
+    const ten = h('input', { id: 'tten', value: form.title_en });
+    const ino = h('textarea', { id: 'tino', rows: 2 }); ino.value = form.intro_no || '';
+    const ien = h('textarea', { id: 'tien', rows: 2 }); ien.value = form.intro_en || '';
+    const freq = h('input', { id: 'tfreq', value: form.frequency || '', placeholder: 'daglig / ukentlig / ved behov' });
+    const vm = h('input', { id: 'tvm', type: 'text', inputmode: 'numeric', value: form.valid_months || '' });
+    const act = h('input', { type: 'checkbox', id: 'tact', checked: !!form.active });
+    const list = h('div', { class: 'stack' });
+    const types = ['yesno', 'choice', 'number', 'text', 'longtext', 'date', 'photo', 'signature', 'user', 'info'];
+    const drawFields = () => list.replaceChildren(...fields.map((f, i) => {
+      const inp = (k, attrs = {}) => { const el = h(attrs.textarea ? 'textarea' : 'input', { value: f[k] ?? '', rows: attrs.textarea ? 3 : null, placeholder: attrs.ph || '', 'aria-label': attrs.ph || k }); if (attrs.textarea) el.value = f[k] ?? ''; el.addEventListener('input', () => { f[k] = el.value; }); return el; };
+      const type = h('select', { 'aria-label': t('field_type') }, types.map((x) => h('option', { value: x }, t('ft_' + x)))); type.value = f.type;
+      type.addEventListener('change', () => { f.type = type.value; drawFields(); });
+      const req = h('input', { type: 'checkbox', checked: !!f.required }); req.addEventListener('change', () => { f.required = req.checked; });
+      const extra = [];
+      if (f.type === 'choice') extra.push(h('div', { class: 'grid2' }, inp('options_no', { textarea: true, ph: t('options_no') }), inp('options_en', { textarea: true, ph: t('options_en') })));
+      if (f.type === 'number') extra.push(h('div', { class: 'grid2' }, inp('min', { ph: t('min') }), inp('max', { ph: t('max') })));
+      if (f.type === 'yesno') {
+        const fo = h('select', { 'aria-label': t('flag_on') }, h('option', { value: '' }, `${t('flag_on')}: ${t('none')}`), h('option', { value: 'nei' }, `${t('flag_on')}: ${t('no')}`), h('option', { value: 'ja' }, `${t('flag_on')}: ${t('yes')}`));
+        fo.value = f.flag_on || ''; fo.addEventListener('change', () => { f.flag_on = fo.value || undefined; }); extra.push(fo);
+      }
+      const mv = (d) => () => { const j = i + d; if (j < 0 || j >= fields.length) return; [fields[i], fields[j]] = [fields[j], fields[i]]; drawFields(); };
+      return h('div', { class: 'fieldedit' },
+        h('div', { class: 'spread' }, h('strong', null, `${i + 1}.`), h('span', { class: 'row' },
+          h('button', { class: 'ghost', type: 'button', onclick: mv(-1), 'aria-label': 'Opp' }, '↑'), h('button', { class: 'ghost', type: 'button', onclick: mv(1), 'aria-label': 'Ned' }, '↓'),
+          h('button', { class: 'ghost', type: 'button', onclick: () => { fields.splice(i, 1); drawFields(); } }, t('remove')))),
+        type, inp('label_no', { ph: t('label_no') }), inp('label_en', { ph: t('label_en') }), ...extra,
+        f.type !== 'info' ? h('label', { class: 'check' }, req, t('required')) : null);
+    }));
+    drawFields();
+    const add = h('button', { class: 'secondary block', type: 'button', onclick: () => { fields.push({ type: 'yesno', label_no: '', label_en: '', required: true }); drawFields(); } }, '+ ', t('add_field'));
+    const msg = h('div');
+    const save = h('button', { class: 'block' }, t('save'));
+    save.addEventListener('click', busy(save, async () => {
+      msg.replaceChildren();
+      const body = { kind: kind.value, title_no: tno.value, title_en: ten.value, intro_no: ino.value, intro_en: ien.value, frequency: freq.value, valid_months: vm.value, active: act.checked,
+        fields: fields.map((f) => ({ ...f, flag_options: f.flag_options })) };
+      try {
+        if (id) await api('PATCH', `/api/forms/${id}`, body); else await api('POST', '/api/forms', body);
+        toast(t('saved')); go('#/admin/skjema');
+      } catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(e))); }
+    }));
+    return layout('#/admin', h('p', null, h('a', { href: '#/admin/skjema' }, '← ', t('forms_admin'))), h('h1', null, id ? t('edit_form') : t('new_form')),
+      h('div', { class: 'card' }, field('tkind', t('kind'), kind), field('ttno', t('title_no'), tno), field('tten', t('title_en'), ten),
+        field('tino', t('intro_no'), ino), field('tien', t('intro_en'), ien), h('div', { class: 'grid2' }, field('tfreq', t('frequency'), freq), field('tvm', t('valid_months'), vm)),
+        h('label', { class: 'check', for: 'tact' }, act, t('active'))),
+      h('h2', null, t('fields')), list, add, msg, h('div', { class: 'stack' }), save);
+  }
+
+  async function viewAdminSubmissions() {
+    const p = qs();
+    const tpl = p.get('tpl'), kind = p.get('kind'), flaggedOnly = p.get('f') === '1';
+    const q = new URLSearchParams(); if (tpl) q.set('template_id', tpl); if (kind) q.set('kind', kind); if (flaggedOnly) q.set('flagged', '1');
+    const subs = (await api('GET', `/api/submissions?${q}`)).submissions;
+    const titleTxt = tpl && subs[0] ? subs[0].template_title : kind ? t('kind_' + kind) : t('submissions');
+    const fl = h('input', { type: 'checkbox', id: 'fonly', checked: flaggedOnly, onchange: (e) => { const n = new URLSearchParams(q); n.delete('flagged'); if (tpl) n.set('tpl', tpl); n.delete('template_id'); if (e.target.checked) n.set('f', '1'); go(`#/admin/innsendinger?${n}`); } });
+    return layout('#/admin', back(), h('h1', null, titleTxt), h('label', { class: 'check', for: 'fonly' }, fl, t('only_flagged')), h('div', { class: 'stack' }),
+      h('div', { class: 'card' }, subs.length ? h('ul', { class: 'list' }, subs.map((s) => h('li', null, h('a', { href: `#/innsending?id=${s.id}`, class: 'spread plain' },
+        h('span', null, h('strong', null, s.user_name), ` · ${s.template_title}`, h('br'), h('span', { class: 'small muted' }, fmtDT(s.created_at)),
+          s.kind === 'avvik' && s.data.hva ? h('div', { class: 'small' }, String(s.data.hva).slice(0, 120)) : null),
+        h('span', { class: 'row' }, s.status ? h('span', { class: 'badge ' + (s.status === 'lukket' ? 'ok' : 'warn') }, t(s.status)) : null, s.flagged ? h('span', { class: 'badge bad' }, '!') : null))))) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  async function viewAdminTraining() {
+    const d = await api('GET', '/api/training');
+    return layout('#/admin', back(), h('h1', null, t('training_overview')),
+      h('div', { class: 'card scroll-x' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', null, t('employee')), d.templates.map((tp) => h('th', null, title(tp).replace('Dokumentert opplæring – ', ''))))),
+        h('tbody', null, d.rows.map((r) => h('tr', null, h('td', null, h('strong', null, r.name)), r.cells.map((c) => h('td', null,
+          c.count ? h('div', null, h('span', { class: 'badge ' + (c.expired ? 'bad' : 'ok') }, fmtD(c.last)), c.items.length ? h('div', { class: 'small muted' }, c.items.join(', ')) : null, c.expires ? h('div', { class: 'small' }, `${c.expired ? t('expired') : t('expires')} ${fmtD(c.expires)}`) : null)
+            : h('span', { class: 'muted', title: t('not_done') }, '–')))))))),
+      h('p', null, h('a', { href: '#/admin/innsendinger?kind=opplaering' }, t('submissions'))));
+  }
+
+  // ----- Admin: plantevernmidler -----
+  async function viewAdminProducts() {
+    const products = (await api('GET', '/api/products')).products;
+    const row = (p) => {
+      const name = h('input', { value: p.name || '', placeholder: t('name'), 'aria-label': t('name') });
+      const kind = h('select', { 'aria-label': t('kind') }, ['kjemisk', 'biologisk', 'vekstregulering', 'annet'].map((k) => h('option', { value: k }, t('pk_' + k)))); kind.value = p.kind || 'kjemisk';
+      const reg = h('input', { value: p.reg_no || '', placeholder: t('reg_no'), 'aria-label': t('reg_no') });
+      const ing = h('input', { value: p.ingredient || '', placeholder: t('ingredient'), 'aria-label': t('ingredient') });
+      const phi = h('input', { value: p.phi_days ?? '', inputmode: 'numeric', placeholder: t('phi'), 'aria-label': t('phi') });
+      const note = h('input', { value: p.note || '', placeholder: t('note'), 'aria-label': t('note') });
+      const ds = fileInput(`ds_${p.id || 'new'}`); const lb = fileInput(`lb_${p.id || 'new'}`);
+      const act = h('input', { type: 'checkbox', checked: p.id ? !!p.active : true });
+      const save = h('button', null, t('save'));
+      save.addEventListener('click', busy(save, async () => {
+        const body = { name: name.value, kind: kind.value, reg_no: reg.value, ingredient: ing.value, phi_days: phi.value, note: note.value, active: act.checked };
+        if (ds.get()) body.datasheet_id = ds.get(); if (lb.get()) body.label_id = lb.get();
+        if (p.id) await api('PATCH', `/api/products/${p.id}`, body); else await api('POST', '/api/products', body);
+        toast(t('saved')); render();
+      }));
+      return h('div', { class: 'card stack' }, h('div', { class: 'grid2' }, name, kind), h('div', { class: 'grid2' }, reg, ing), h('div', { class: 'grid2' }, phi, note),
+        h('div', null, h('span', { class: 'small' }, `${t('datasheet')}: `), p.datasheet_id ? h('a', { href: `/api/files/${p.datasheet_id}`, target: '_blank', rel: 'noopener', class: 'small' }, p.datasheet_name || t('datasheet')) : h('span', { class: 'small muted' }, t('no_datasheet')), ds.el),
+        h('div', null, h('span', { class: 'small' }, `${t('label')}: `), p.label_id ? h('a', { href: `/api/files/${p.label_id}`, target: '_blank', rel: 'noopener', class: 'small' }, p.label_name || t('label')) : null, lb.el),
+        h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save));
+    };
+    return layout('#/admin', back(), h('h1', null, t('products_admin')), h('h2', null, t('new_product')), row({}), h('h2', null, t('products_admin')), ...products.map(row));
+  }
+
+  // ----- Admin: gjødselplaner -----
+  async function viewAdminPlans() {
+    const plans = (await api('GET', '/api/fert-plans')).plans;
+    const planCard = (p) => {
+      const name = h('input', { value: p.name, 'aria-label': t('name') });
+      const from = h('input', { type: 'date', value: p.valid_from || '', 'aria-label': t('valid_from') });
+      const file = fileInput(`pf_${p.id}`);
+      const act = h('input', { type: 'checkbox', checked: !!p.active });
+      const save = h('button', { class: 'secondary' }, t('save'));
+      save.addEventListener('click', busy(save, async () => { await api('PATCH', `/api/fert-plans/${p.id}`, { name: name.value, valid_from: from.value, active: act.checked, ...(file.get() ? { file_id: file.get() } : {}) }); toast(t('saved')); render(); }));
+      const itemRow = (it) => {
+        const l = h('input', { value: it.label, 'aria-label': t('name') });
+        const d = h('textarea', { rows: 3, 'aria-label': t('details') }); d.value = it.details || '';
+        const a = areaSelect(`ia_${it.id}`, it.area_id);
+        const kg = h('input', { value: it.kg_per_daa ?? '', inputmode: 'decimal', placeholder: t('kg_per_daa'), 'aria-label': t('kg_per_daa') });
+        const sv = h('button', { class: 'secondary' }, t('save'));
+        sv.addEventListener('click', busy(sv, async () => { await api('PATCH', `/api/fert-plan-items/${it.id}`, { label: l.value, details: d.value, area_id: a.value || null, kg_per_daa: kg.value }); toast(t('saved')); }));
+        const del = h('button', { class: 'ghost' }, t('remove'));
+        del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/fert-plan-items/${it.id}`); render(); }));
+        return h('li', { class: 'stack' }, l, d, p.kind === 'ute' ? h('div', { class: 'grid2' }, a, kg) : null, h('div', { class: 'row' }, sv, del));
+      };
+      const add = h('button', { class: 'secondary block' }, '+ ', t('add_item'));
+      add.addEventListener('click', busy(add, async () => { const n = prompt(t('name')); if (!n) return; await api('POST', `/api/fert-plans/${p.id}/items`, { label: n, details: '' }); render(); }));
+      return h('div', { class: 'card' }, h('h2', null, p.name, h('span', { class: 'badge' }, ' ' + t('plan_kind_' + p.kind))),
+        h('div', { class: 'grid2' }, name, from), h('div', { class: 'row' }, p.file_id ? h('a', { href: `/api/files/${p.file_id}`, target: '_blank', rel: 'noopener' }, '📄 ', p.file_name || 'PDF') : null, file.el),
+        h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save),
+        h('details', null, h('summary', null, `${p.items.length} ${t('fields').toLowerCase()}`), h('ul', { class: 'list' }, p.items.map(itemRow)), add));
+    };
+    const nname = h('input', { id: 'npname', placeholder: t('name') });
+    const nkind = h('select', { id: 'npkind' }, ['stamlosning', 'ute'].map((k) => h('option', { value: k }, t('plan_kind_' + k))));
+    const nfrom = h('input', { id: 'npfrom', type: 'date' });
+    const nfile = fileInput('npfile');
+    const create = h('button', null, t('add'));
+    create.addEventListener('click', busy(create, async () => { await api('POST', '/api/fert-plans', { name: nname.value, kind: nkind.value, valid_from: nfrom.value, file_id: nfile.get() }); toast(t('saved')); render(); }));
+    return layout('#/admin', back(), h('h1', null, t('plans_admin')),
+      h('div', { class: 'card' }, h('h2', null, t('new_plan')), field('npname', t('name'), nname), h('div', { class: 'grid2' }, field('npkind', t('kind'), nkind), field('npfrom', t('valid_from'), nfrom)), nfile.el, h('div', { class: 'stack' }), create),
+      ...plans.map(planCard));
+  }
+
+  // ----- Admin: avdelinger -----
+  async function viewAdminAreas() {
+    await loadMeta();
+    const row = (a) => {
+      const name = h('input', { value: a.name || '', 'aria-label': t('name') });
+      const kind = h('select', { 'aria-label': t('kind') }, ['veksthus', 'tunnel', 'ute'].map((k) => h('option', { value: k }, t('ak_' + k)))); kind.value = a.kind || 'veksthus';
+      const comp = h('select', { 'aria-label': t('company') }, h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen AS')); comp.value = a.company || 'toppe';
+      const daa = h('input', { value: a.daa ?? '', inputmode: 'decimal', placeholder: t('daa'), 'aria-label': t('daa') });
+      const crop = h('input', { value: a.crop || '', placeholder: t('crop'), 'aria-label': t('crop') });
+      const act = h('input', { type: 'checkbox', checked: a.id ? !!a.active : true });
+      const save = h('button', { class: 'secondary' }, a.id ? t('save') : t('add'));
+      save.addEventListener('click', busy(save, async () => {
+        const body = { name: name.value, kind: kind.value, company: comp.value, daa: daa.value, crop: crop.value, active: act.checked };
+        if (a.id) await api('PATCH', `/api/areas/${a.id}`, body); else await api('POST', '/api/areas', body);
+        await loadMeta(); toast(t('saved')); if (!a.id) render();
+      }));
+      return h('li', { class: 'stack' }, h('div', { class: 'grid2' }, name, kind), h('div', { class: 'grid2' }, comp, crop), h('div', { class: 'grid2' }, daa, h('label', { class: 'check' }, act, t('active'))), save);
+    };
+    return layout('#/admin', back(), h('h1', null, t('areas_admin')),
+      h('div', { class: 'card' }, h('h2', null, t('new_area')), h('ul', { class: 'list' }, row({}))),
+      ...['veksthus', 'tunnel', 'ute'].map((k) => h('div', { class: 'card' }, h('h2', null, t('ak_' + k)), h('ul', { class: 'list' }, S.meta.areas.filter((a) => a.kind === k).map(row)))));
+  }
+
   // ---------- Oppstart og ruting ----------
   async function loadMeta() { S.meta = await api('GET', '/api/meta'); }
 
@@ -702,6 +1311,10 @@
     '/': viewHome, '/plukk': viewPick, '/timer': viewTime, '/fravaer': viewAbsence, '/meg': viewMe,
     '/admin': viewAdminMenu, '/admin/godkjenning': viewAdminApprove, '/admin/fravaer': viewAdminAbsence,
     '/admin/rapport': viewAdminReport, '/admin/plukk': viewAdminPicking, '/admin/ansatte': viewAdminUsers, '/admin/oppsett': viewAdminSetup,
+    '/reg': viewReg, '/skjema': viewFormList, '/skjema/fyll': viewFormFill, '/mine': viewMine, '/innsending': viewSubmission,
+    '/sproyting': viewSpray, '/plantevern': viewProducts, '/gjodsling': viewFert, '/prover': viewSamples,
+    '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
+    '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
   };
 
   let renderSeq = 0;

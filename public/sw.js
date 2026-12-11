@@ -1,5 +1,5 @@
 // Enkel service worker: appens skall caches, API går alltid mot nett.
-const CACHE = 'toppe-drift-v1';
+const CACHE = 'toppe-drift-v2';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/i18n.js', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

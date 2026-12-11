@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { SCHEMA2, seed2 } = require('./schema2');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS companies (
@@ -177,8 +178,10 @@ function open(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  db.exec(SCHEMA2);
   migrate(db);
   seedBase(db);
+  seed2(db);
   return db;
 }
 
