@@ -133,3 +133,18 @@ test('ansatt kan ikke slette andres plukk', async () => {
   const pick = db.prepare('SELECT id FROM picks LIMIT 1').get();
   assert.equal((await kari('DELETE', `/api/picks/${pick.id}`)).status, 403);
 });
+
+test('innlogging med telefonnummer, og ansatt uten e-post', async () => {
+  const jorn = await client('jorn@example.no');
+  const r = await jorn('POST', '/api/users', { name: 'Telefon Plukker', phone: '+47 912 34 567', role: 'plukker', companies: ['baergen'] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.user.email, null);
+  const dup = await jorn('POST', '/api/users', { name: 'Dobbel', phone: '91234567' });
+  assert.equal(dup.body.error, 'phone_taken');
+  const none = await jorn('POST', '/api/users', { name: 'Uten kontakt' });
+  assert.equal(none.body.error, 'missing_fields');
+  for (const ident of ['91234567', '+4791234567', '0047 912 34 567']) {
+    const res = await fetch(base + '/api/login', { method: 'POST', body: JSON.stringify({ email: ident, password: r.body.temp_password }) });
+    assert.equal(res.status, 200, ident);
+  }
+});

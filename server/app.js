@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const auth = require('./auth');
 const calc = require('./calc');
+const { normPhone } = require('./db');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MIME = {
@@ -131,10 +132,13 @@ function createApp(db, opts = {}) {
 
   // ----- Innlogging -----
   route('POST', '/api/login', async (ctx) => {
-    const { email = '', password = '' } = ctx.body;
-    const key = `${String(email).toLowerCase()}|${ctx.ip}`;
+    const { email = '', password = '' } = ctx.body; // 'email' kan være e-post eller telefonnummer
+    const ident = String(email).trim();
+    const key = `${ident.toLowerCase()}|${ctx.ip}`;
     if (auth.tooManyAttempts(key)) throw new HttpError(429, 'too_many_attempts');
-    const u = db.prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(String(email).trim());
+    const u = ident.includes('@')
+      ? db.prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(ident)
+      : db.prepare('SELECT * FROM users WHERE phone_norm = ? AND active = 1').get(normPhone(ident) || '-');
     if (!u || !auth.verifyPassword(String(password), u.pass_hash)) {
       auth.recordFailure(key);
       throw new HttpError(401, 'wrong_login');
@@ -418,8 +422,16 @@ function createApp(db, opts = {}) {
   function userFields(b, existing) {
     const f = {};
     if (b.name !== undefined) { if (!String(b.name).trim()) throw bad('invalid_name'); f.name = String(b.name).trim(); }
-    if (b.email !== undefined) { if (!/^\S+@\S+\.\S+$/.test(String(b.email))) throw bad('invalid_email'); f.email = String(b.email).trim(); }
-    if (b.phone !== undefined) f.phone = b.phone ? String(b.phone) : null;
+    if (b.email !== undefined) {
+      const e = b.email ? String(b.email).trim() : '';
+      if (e && !/^\S+@\S+\.\S+$/.test(e)) throw bad('invalid_email');
+      f.email = e || null;
+    }
+    if (b.phone !== undefined) {
+      f.phone = b.phone ? String(b.phone).trim() : null;
+      f.phone_norm = normPhone(f.phone);
+      if (f.phone && !f.phone_norm) throw bad('invalid_phone');
+    }
     if (b.role !== undefined) { if (!['admin', 'leder', 'ansatt', 'plukker'].includes(b.role)) throw bad('invalid_role'); f.role = b.role; }
     if (b.lang !== undefined) { if (!['no', 'en'].includes(b.lang)) throw bad('invalid_lang'); f.lang = b.lang; }
     if (b.active !== undefined) f.active = b.active ? 1 : 0;
@@ -437,8 +449,9 @@ function createApp(db, opts = {}) {
 
   route('POST', '/api/users', async (ctx) => {
     const f = userFields(ctx.body);
-    if (!f.name || !f.email) throw bad('missing_fields');
-    if (db.prepare('SELECT id FROM users WHERE email = ?').get(f.email)) throw bad('email_taken');
+    if (!f.name || (!f.email && !f.phone_norm)) throw bad('missing_fields');
+    if (f.email && db.prepare('SELECT id FROM users WHERE email = ?').get(f.email)) throw bad('email_taken');
+    if (f.phone_norm && db.prepare('SELECT id FROM users WHERE phone_norm = ?').get(f.phone_norm)) throw bad('phone_taken');
     if (f.role === 'admin' && ctx.user.role !== 'admin') throw new HttpError(403, 'forbidden');
     const tempPassword = auth.randomPassword();
     const cols = { companies: 'toppe', ...f, pass_hash: auth.hashPassword(tempPassword), must_change_password: 1 };
@@ -454,6 +467,8 @@ function createApp(db, opts = {}) {
     if (!u) throw new HttpError(404, 'not_found');
     const f = userFields(ctx.body, u);
     if (f.email && db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(f.email, u.id)) throw bad('email_taken');
+    if (f.phone_norm && db.prepare('SELECT id FROM users WHERE phone_norm = ? AND id != ?').get(f.phone_norm, u.id)) throw bad('phone_taken');
+    if ((f.email === null || (f.email === undefined && !u.email)) && (f.phone_norm === null || (f.phone_norm === undefined && !u.phone_norm))) throw bad('missing_fields');
     if (u.id === ctx.user.id && (f.active === 0 || (f.role && f.role !== 'admin'))) throw bad('cannot_demote_self');
     const keys = Object.keys(f);
     if (keys.length) db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => f[k]), u.id);

@@ -2,7 +2,7 @@
 window.I18N = {
   no: {
     app_name: 'Toppe Drift',
-    email: 'E-post', password: 'Passord', login: 'Logg inn', logout: 'Logg ut',
+    email: 'E-post', email_or_phone: 'E-post eller telefonnummer', password: 'Passord', login: 'Logg inn', logout: 'Logg ut',
     wrong_login: 'Feil e-post eller passord.', too_many_attempts: 'For mange forsøk. Vent 15 minutter.',
     change_password: 'Bytt passord', current_password: 'Nåværende passord', new_password: 'Nytt passord (minst 8 tegn)',
     must_change: 'Velg et eget passord før du fortsetter.', saved: 'Lagret', save: 'Lagre', cancel: 'Avbryt',
@@ -44,12 +44,12 @@ window.I18N = {
     error_future_date: 'Du kan ikke føre timer fram i tid.', error_locked: 'Denne er godkjent og kan ikke endres. Kontakt Jørn Erik.',
     error_already_clocked_in: 'Du er allerede stemplet inn.', error_job_not_allowed: 'Du har ikke tilgang til denne jobben.',
     error_invalid_baskets: 'Skriv inn et gyldig antall kurver.', error_password_too_short: 'Passordet må ha minst 8 tegn.',
-    error_wrong_password: 'Nåværende passord er feil.', error_email_taken: 'E-posten er allerede i bruk.',
+    error_wrong_password: 'Nåværende passord er feil.', error_email_taken: 'E-posten er allerede i bruk.', error_phone_taken: 'Telefonnummeret er allerede i bruk.', error_missing_fields: 'Fyll inn navn og e-post eller telefonnummer.', error_invalid_phone: 'Ugyldig telefonnummer.',
     error_not_logged_in: 'Du er logget ut. Logg inn igjen.', offline: 'Ingen nettforbindelse.',
   },
   en: {
     app_name: 'Toppe Drift',
-    email: 'Email', password: 'Password', login: 'Log in', logout: 'Log out',
+    email: 'Email', email_or_phone: 'Email or phone number', password: 'Password', login: 'Log in', logout: 'Log out',
     wrong_login: 'Wrong email or password.', too_many_attempts: 'Too many attempts. Wait 15 minutes.',
     change_password: 'Change password', current_password: 'Current password', new_password: 'New password (at least 8 characters)',
     must_change: 'Choose your own password before you continue.', saved: 'Saved', save: 'Save', cancel: 'Cancel',
@@ -91,7 +91,7 @@ window.I18N = {
     error_future_date: 'You cannot add hours in the future.', error_locked: 'This is approved and cannot be changed. Contact Jørn Erik.',
     error_already_clocked_in: 'You are already clocked in.', error_job_not_allowed: 'You do not have access to this job.',
     error_invalid_baskets: 'Enter a valid number of baskets.', error_password_too_short: 'The password must have at least 8 characters.',
-    error_wrong_password: 'Current password is wrong.', error_email_taken: 'The email is already in use.',
+    error_wrong_password: 'Current password is wrong.', error_email_taken: 'The email is already in use.', error_phone_taken: 'The phone number is already in use.', error_missing_fields: 'Enter a name and an email or phone number.', error_invalid_phone: 'Invalid phone number.',
     error_not_logged_in: 'You are logged out. Log in again.', offline: 'No network connection.',
   },
 };

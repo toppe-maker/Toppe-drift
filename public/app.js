@@ -119,7 +119,7 @@
 
   // ---------- Innlogging ----------
   function viewLogin() {
-    const email = h('input', { type: 'email', id: 'email', autocomplete: 'username', required: true });
+    const email = h('input', { type: 'text', id: 'email', autocomplete: 'username', inputmode: 'email', autocapitalize: 'off', spellcheck: 'false', required: true });
     const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true });
     const msg = h('div');
     const btn = h('button', { type: 'submit', class: 'block' }, t('login'));
@@ -127,7 +127,7 @@
       h('img', { src: '/icon.svg', alt: '', class: 'logo' }),
       h('h1', { class: 'center' }, t('app_name')),
       msg,
-      h('div', { class: 'field' }, h('label', { for: 'email' }, t('email')), email),
+      h('div', { class: 'field' }, h('label', { for: 'email' }, t('email_or_phone')), email),
       h('div', { class: 'field' }, h('label', { for: 'pw' }, t('password')), pw),
       btn,
       h('p', { class: 'small muted center' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); setLang(S.lang === 'no' ? 'en' : 'no'); } }, S.lang === 'no' ? 'English' : 'Norsk')));
@@ -391,7 +391,7 @@
     return layout('#/meg',
       h('h1', null, t('profile')),
       h('div', { class: 'card' },
-        h('p', null, h('strong', null, S.user.name), h('br'), h('span', { class: 'muted' }, S.user.email)),
+        h('p', null, h('strong', null, S.user.name), h('br'), h('span', { class: 'muted' }, S.user.email || S.user.phone || '')),
         h('h3', null, t('language')),
         h('div', { class: 'row' },
           h('button', { class: S.lang === 'no' ? '' : 'secondary', onclick: () => setLang('no') }, 'Norsk'),

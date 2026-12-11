@@ -12,8 +12,9 @@ CREATE TABLE IF NOT EXISTS companies (
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT UNIQUE COLLATE NOCASE,            -- valgfri når telefon finnes
   phone TEXT,
+  phone_norm TEXT,                              -- kun sifre, med landskode, brukes til innlogging
   pass_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'ansatt' CHECK (role IN ('admin','leder','ansatt','plukker')),
   lang TEXT NOT NULL DEFAULT 'no' CHECK (lang IN ('no','en')),
@@ -118,11 +119,42 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `;
 
+function normPhone(s) {
+  if (s == null) return null;
+  let d = String(s).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 8) d = '47' + d; // norsk nummer uten landskode
+  return d.length >= 8 ? d : null;
+}
+
+// Migrering: e-post ble valgfri og phone_norm lagt til (desember 2026).
+function migrate(db) {
+  const cols = db.prepare('PRAGMA table_info(users)').all();
+  const email = cols.find((c) => c.name === 'email');
+  if (email && email.notnull) {
+    const keep = cols.map((c) => c.name).filter((n) => n !== 'phone_norm');
+    const ddl = SCHEMA.slice(SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS users'), SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS sessions'))
+      .replace('CREATE TABLE IF NOT EXISTS users', 'CREATE TABLE users_new');
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN');
+    db.exec(ddl);
+    db.exec(`INSERT INTO users_new (${keep.join(',')}) SELECT ${keep.join(',')} FROM users`);
+    db.exec('DROP TABLE users');
+    db.exec('ALTER TABLE users_new RENAME TO users');
+    db.exec('COMMIT');
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  const users = db.prepare('SELECT id, phone FROM users WHERE phone IS NOT NULL AND phone_norm IS NULL').all();
+  for (const u of users) db.prepare('UPDATE users SET phone_norm = ? WHERE id = ?').run(normPhone(u.phone), u.id);
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone_norm) WHERE phone_norm IS NOT NULL');
+}
+
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  migrate(db);
   seedBase(db);
   return db;
 }
@@ -143,4 +175,4 @@ function seedBase(db) {
   db.prepare("INSERT INTO settings (key, value) VALUES ('basket_grams', '400')").run();
 }
 
-module.exports = { open };
+module.exports = { open, normPhone };
