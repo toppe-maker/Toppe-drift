@@ -5,7 +5,12 @@ const crypto = require('node:crypto');
 
 const RE_D = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_FILE = 15 * 1024 * 1024;
-const ALLOWED_MIME = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf)$/;
+const OFFICE = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+};
+const ALLOWED_MIME = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation))$/;
 
 module.exports = function registerFase2({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc, filesDir }) {
   fs.mkdirSync(filesDir, { recursive: true });
@@ -40,7 +45,7 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     if (!buf || !buf.length) throw bad('empty_file');
     let name = 'fil';
     try { name = decodeURIComponent(String(ctx.headers['x-filename'] || 'fil')).replace(/[\\/\r\n"]/g, '_').slice(0, 150); } catch { /* behold standardnavn */ }
-    const ext = mime === 'application/pdf' ? '.pdf' : '.' + mime.split('/')[1];
+    const ext = mime === 'application/pdf' ? '.pdf' : (OFFICE[mime] || '.' + mime.split('/')[1]);
     const stored = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
     fs.writeFileSync(path.join(filesDir, stored), buf);
     const r = db.prepare('INSERT INTO files (name, mime, size, stored, uploaded_by) VALUES (?,?,?,?,?)').run(name, mime, buf.length, stored, ctx.user.id);

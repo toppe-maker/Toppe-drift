@@ -1618,7 +1618,7 @@
     const title = h('input', { id: 'hbt', value: n.title || '' });
     const url = h('input', { id: 'hbu', type: 'url', value: n.url || '', placeholder: 'https://' });
     const body = h('textarea', { id: 'hbb', rows: n.kind === 'page' ? 12 : 2 }); body.value = n.body || '';
-    const file = fileInput('hbf');
+    const file = fileInput('hbf', 'application/pdf,image/*,.docx,.xlsx,.pptx');
     const company = h('select', { id: 'hbc' }, ['alle', 'toppe', 'baergen'].map((c) => h('option', { value: c }, companyLabel(c)))); company.value = n.company || 'alle';
     const folders = nodes.filter((x) => x.kind === 'folder' && x.id !== n.id);
     const byId = new Map(nodes.map((x) => [x.id, x]));
