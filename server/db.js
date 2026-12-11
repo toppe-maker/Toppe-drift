@@ -179,6 +179,10 @@ function migrate(db) {
   if (!fcols.includes('item_ids')) db.exec('ALTER TABLE fert_log ADD COLUMN item_ids TEXT');
   const plcols = db.prepare('PRAGMA table_info(fert_plans)').all().map((c) => c.name);
   if (!plcols.includes('file_ids')) db.exec('ALTER TABLE fert_plans ADD COLUMN file_ids TEXT');
+  // Håndbok: tittel på engelsk og språk per element
+  const hcols = db.prepare('PRAGMA table_info(handbook_nodes)').all().map((c) => c.name);
+  if (hcols.length && !hcols.includes('title_en')) db.exec('ALTER TABLE handbook_nodes ADD COLUMN title_en TEXT');
+  if (hcols.length && !hcols.includes('lang')) db.exec("ALTER TABLE handbook_nodes ADD COLUMN lang TEXT NOT NULL DEFAULT 'alle'");
 }
 
 function open(file) {

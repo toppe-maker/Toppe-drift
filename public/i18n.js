@@ -244,7 +244,7 @@ Object.assign(window.I18N.no, {
   free_task: 'Ledig', take_task: 'Ta oppgaven', mark_done: 'Marker som utført', estimate: 'est.', logged: 'brukt', days_short: 'dager', whole_day: 'Hele dagen',
   no_tasks_week: 'Ingen oppgaver denne uka.', new_task: 'Ny oppgave', edit_task: 'Endre oppgave', copy_prev_week: 'Kopier vakter fra forrige uke',
   copy_prev_week_confirm: 'Vaktene denne uka settes lik forrige uke. Fortsette?', changes: 'endringer', templates: 'Ukemaler', overdue: 'Ikke utført',
-  shift_grid_hint: 'Trykk på en rute for å endre vakten den dagen. Grå = fra ukemalen, uthevet = endret.', from: 'Fra', to: 'Til', back_to_template: 'Tilbake til ukemalen',
+  shift_grid_hint: 'Trykk på en rute for å endre vakten den dagen. Grønn = fra ukemalen, gul = endret for den dagen.', from: 'Fra', to: 'Til', back_to_template: 'Tilbake til ukemalen',
   task: 'Oppgave', when: 'Når', estimate_hours: 'Estimat (timer)', who: 'Hvem', who_hint: 'Velg ingen for en ledig oppgave som alle kan ta. · = har ikke vakt denne uka.',
   repeat: 'Gjenta', no_repeat: 'Ikke gjenta', every_week: 'Hver uke (samme dag)', every_2_weeks: 'Annenhver uke (samme dag)', link_handbook: 'Lenke til håndboken',
   from_winter_list: 'Planlegger et gjøremål fra vinterlista.', repeating_task: 'Fast oppgave', time_logged: 'Tid brukt', over: 'over', undo_last_time: 'Angre siste føring i dag',
@@ -266,7 +266,7 @@ Object.assign(window.I18N.en, {
   free_task: 'Open', take_task: 'Take task', mark_done: 'Mark as done', estimate: 'est.', logged: 'spent', days_short: 'days', whole_day: 'Whole day',
   no_tasks_week: 'No tasks this week.', new_task: 'New task', edit_task: 'Edit task', copy_prev_week: 'Copy shifts from last week',
   copy_prev_week_confirm: 'This week\'s shifts will be set equal to last week. Continue?', changes: 'changes', templates: 'Week templates', overdue: 'Not done',
-  shift_grid_hint: 'Tap a cell to change the shift that day. Grey = from the template, highlighted = changed.', from: 'From', to: 'To', back_to_template: 'Back to template',
+  shift_grid_hint: 'Tap a cell to change the shift that day. Green = from the template, yellow = changed for that day.', from: 'From', to: 'To', back_to_template: 'Back to template',
   task: 'Task', when: 'When', estimate_hours: 'Estimate (hours)', who: 'Who', who_hint: 'Choose nobody for an open task anyone can take. · = no shift this week.',
   repeat: 'Repeat', no_repeat: 'Do not repeat', every_week: 'Every week (same day)', every_2_weeks: 'Every other week (same day)', link_handbook: 'Link to the handbook',
   from_winter_list: 'Planning a task from the winter list.', repeating_task: 'Recurring task', time_logged: 'Time spent', over: 'over', undo_last_time: 'Undo last entry today',
@@ -280,4 +280,30 @@ Object.assign(window.I18N.en, {
   add_to_list: 'Add to the list', send_suggestion: 'Send suggestion', suggest_task: 'Suggest a task', what_needs_doing: 'What needs doing?', where: 'Where',
   how_big: 'How big?', suggestion_sent: 'Your suggestion was sent to Jørn Erik', winter_hint: 'Things that need doing but there is no time for in the season. Anyone can suggest; Jørn Erik approves and plans.',
   day_end_title: 'What did you work on today?', day_end_hint: 'Optional: tap to log time on your tasks. Your timesheet is not affected.', done: 'Done',
+});
+
+// Designrunde: ny struktur
+Object.assign(window.I18N.no, {
+  nav_plan: 'Plan', menu: 'Meny', today_l: 'i dag', this_week_l: 'denne uka', todays_tasks: 'Dagens oppgaver', shortcuts: 'Snarveier',
+  pick_sub: 'Kurver og kg per anlegg', grp_daily: 'Hver dag', grp_journals: 'Journaler', grp_report: 'Melde fra',
+  checklists_sub: 'Daglig kontroll, renhold, filter …', goods_receipt_sub: 'Sjekk leveranser fra LOG', deviation_sub: 'Skader, feil og farlige forhold',
+  suggest_winter: 'Foreslå til vinterlista', suggest_winter_sub: 'Ting som må gjøres utenom sesong',
+  my_hours_sub: 'Stemplinger og timer per uke', absence_sub: 'Ferie, permisjon og avspasering',
+  training: 'Dokumentert opplæring', training_sub: 'Gjennomfør og signer opplæring', training_intro: 'Gå gjennom punktene sammen med den som lærer deg opp, og signer begge to til slutt.',
+  my_trainings: 'Mine signerte opplæringer', products_sub: 'Sikkerhetsdatablader og karenstid',
+  hb_folders: 'Mapper', hb_contents: 'Innhold', hb_my_lang: 'Vis bare mitt språk', hb_all_langs: 'Vis også dokumenter på andre språk',
+  lang_all: 'Alle språk', lang_no_only: 'Bare norsk', lang_en_only: 'Bare engelsk', title_no: 'Tittel (norsk)', title_en: 'Tittel (engelsk)',
+  title_en_hint: 'Vises for de som bruker appen på engelsk. Tom = samme som norsk.', hb_language: 'Språk på innholdet',
+});
+Object.assign(window.I18N.en, {
+  nav_plan: 'Plan', menu: 'Menu', today_l: 'today', this_week_l: 'this week', todays_tasks: "Today's tasks", shortcuts: 'Shortcuts',
+  pick_sub: 'Baskets and kg per site', grp_daily: 'Every day', grp_journals: 'Journals', grp_report: 'Report',
+  checklists_sub: 'Daily check, cleaning, filters …', goods_receipt_sub: 'Check deliveries from LOG', deviation_sub: 'Injuries, faults and hazards',
+  suggest_winter: 'Suggest for the winter list', suggest_winter_sub: 'Things to do outside the season',
+  my_hours_sub: 'Clock-ins and hours per week', absence_sub: 'Holiday, leave and time off',
+  training: 'Documented training', training_sub: 'Complete and sign training', training_intro: 'Go through the points with the person training you, and both sign at the end.',
+  my_trainings: 'My signed trainings', products_sub: 'Safety data sheets and harvest intervals',
+  hb_folders: 'Folders', hb_contents: 'Contents', hb_my_lang: 'Show only my language', hb_all_langs: 'Also show documents in other languages',
+  lang_all: 'All languages', lang_no_only: 'Norwegian only', lang_en_only: 'English only', title_no: 'Title (Norwegian)', title_en: 'Title (English)',
+  title_en_hint: 'Shown to people using the app in English. Empty = same as Norwegian.', hb_language: 'Language of the content',
 });

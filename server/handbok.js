@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS handbook_nodes (
   company TEXT NOT NULL DEFAULT 'alle' CHECK (company IN ('alle','toppe','baergen')),
   sort INTEGER NOT NULL DEFAULT 0,
   source_ref TEXT UNIQUE,
+  title_en TEXT,
+  lang TEXT NOT NULL DEFAULT 'alle' CHECK (lang IN ('alle','no','en')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -32,7 +34,7 @@ function register({ route, db, bad, HttpError, audit, f2 }) {
   const visible = (user, company) => user.role === 'admin' || company === 'alle' || companiesOf(user).includes(company);
 
   route('GET', '/api/handbook', async (ctx) => {
-    const rows = db.prepare(`SELECT n.id, n.parent_id, n.kind, n.title, n.url, n.file_id, n.body, n.company, n.sort, f.mime AS file_mime, f.name AS file_name
+    const rows = db.prepare(`SELECT n.id, n.parent_id, n.kind, n.title, n.title_en, n.lang, n.url, n.file_id, n.body, n.company, n.sort, f.mime AS file_mime, f.name AS file_name
       FROM handbook_nodes n LEFT JOIN files f ON f.id = n.file_id ORDER BY n.sort, n.id`).all();
     // Skjul noder (og alt under dem) som tilhører et annet selskap.
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -59,14 +61,17 @@ function register({ route, db, bad, HttpError, audit, f2 }) {
     const fileId = kind === 'file' ? Number(b.file_id ?? n.file_id) : null;
     if (kind === 'file' && !fileExists(fileId)) throw bad('invalid_file');
     const body = kind === 'page' ? str(b.body ?? n.body, 50000) : (kind === 'link' || kind === 'file' ? str(b.body ?? n.body, 2000) : null);
-    return { kind, title, company, parent, url, fileId, body, sort: b.sort !== undefined ? Number(b.sort) || 0 : (n.sort ?? 0) };
+    const lang = b.lang ?? n.lang ?? 'alle';
+    if (!['alle', 'no', 'en'].includes(lang)) throw bad('invalid_lang');
+    const titleEn = b.title_en === undefined ? (n.title_en ?? null) : str(b.title_en, 200);
+    return { kind, title, company, parent, url, fileId, body, lang, titleEn, sort: b.sort !== undefined ? Number(b.sort) || 0 : (n.sort ?? 0) };
   };
 
   route('POST', '/api/handbook', async (ctx) => {
     const f = fields(ctx.body);
     const sort = ctx.body.sort !== undefined ? f.sort : ((db.prepare('SELECT MAX(sort) m FROM handbook_nodes WHERE parent_id IS ?').get(f.parent).m || 0) + 1);
-    const r = db.prepare('INSERT INTO handbook_nodes (parent_id, kind, title, url, file_id, body, company, sort) VALUES (?,?,?,?,?,?,?,?)')
-      .run(f.parent, f.kind, f.title, f.url, f.fileId, f.body, f.company, sort);
+    const r = db.prepare('INSERT INTO handbook_nodes (parent_id, kind, title, title_en, lang, url, file_id, body, company, sort) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(f.parent, f.kind, f.title, f.titleEn, f.lang, f.url, f.fileId, f.body, f.company, sort);
     audit(ctx.user, 'handbook', Number(r.lastInsertRowid), 'create', null, { title: f.title });
     return { id: Number(r.lastInsertRowid) };
   }, { admin: true });
@@ -75,8 +80,8 @@ function register({ route, db, bad, HttpError, audit, f2 }) {
     const n = db.prepare('SELECT * FROM handbook_nodes WHERE id = ?').get(Number(ctx.params.id));
     if (!n) throw new HttpError(404, 'not_found');
     const f = fields({ ...ctx.body, kind: n.kind }, n);
-    db.prepare(`UPDATE handbook_nodes SET parent_id = ?, title = ?, url = ?, file_id = ?, body = ?, company = ?, sort = ?, updated_at = datetime('now') WHERE id = ?`)
-      .run(f.parent, f.title, f.url, f.fileId, f.body, f.company, f.sort, n.id);
+    db.prepare(`UPDATE handbook_nodes SET parent_id = ?, title = ?, title_en = ?, lang = ?, url = ?, file_id = ?, body = ?, company = ?, sort = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(f.parent, f.title, f.titleEn, f.lang, f.url, f.fileId, f.body, f.company, f.sort, n.id);
     return { ok: true };
   }, { admin: true });
 
@@ -103,9 +108,9 @@ function register({ route, db, bad, HttpError, audit, f2 }) {
         if (existing) { idOf.set(ref, existing.id); skipped++; continue; }
         const parent = x.parent_ref ? idOf.get(x.parent_ref) ?? (db.prepare('SELECT id FROM handbook_nodes WHERE source_ref = ?').get(x.parent_ref) || {}).id : null;
         if (x.parent_ref && !parent) throw bad('unknown_parent');
-        const f = fields({ kind: x.kind, title: x.title, url: x.url, file_id: x.file_id, body: x.body, company: x.company || 'alle', parent_id: parent || null, sort: x.sort ?? 0 });
-        const r = db.prepare('INSERT INTO handbook_nodes (parent_id, kind, title, url, file_id, body, company, sort, source_ref) VALUES (?,?,?,?,?,?,?,?,?)')
-          .run(f.parent, f.kind, f.title, f.url, f.fileId, f.body, f.company, f.sort, ref);
+        const f = fields({ kind: x.kind, title: x.title, title_en: x.title_en, lang: x.lang || 'alle', url: x.url, file_id: x.file_id, body: x.body, company: x.company || 'alle', parent_id: parent || null, sort: x.sort ?? 0 });
+        const r = db.prepare('INSERT INTO handbook_nodes (parent_id, kind, title, title_en, lang, url, file_id, body, company, sort, source_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+          .run(f.parent, f.kind, f.title, f.titleEn, f.lang, f.url, f.fileId, f.body, f.company, f.sort, ref);
         idOf.set(ref, Number(r.lastInsertRowid)); added++;
       }
       db.exec('COMMIT');
