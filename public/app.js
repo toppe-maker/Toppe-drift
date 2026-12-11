@@ -224,7 +224,8 @@
         hasBaergen() ? h('a', { href: '#/plukk', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '🍓'), t('pick_title')) : null,
         h('a', { href: '#/skjema?kind=sjekkliste', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '✅'), t('checklists')),
         h('a', { href: '#/skjema?kind=avvik', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '⚠'), t('report_deviation')),
-        h('a', { href: '#/fravaer', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '☀'), t('absence_title'))));
+        h('a', { href: '#/fravaer', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '☀'), t('absence_title')),
+        h('a', { href: '#/handbok', class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '📚'), t('handbook'))));
   }
 
   // ---------- Plukk ----------
@@ -872,6 +873,7 @@
     const tile = (href, ico, label, extra) => h('a', { href, class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, ico), h('span', null, label), extra || null);
     return layout('#/reg', h('h1', null, t('reg_title')),
       h('div', { class: 'tiles' },
+        tile('#/handbok', '📚', t('handbook')),
         tile('#/skjema?kind=sjekkliste', '✅', t('checklists')),
         tile('#/skjema?kind=avvik', '⚠', t('report_deviation'), counts.open_avvik ? h('span', { class: 'badge bad' }, counts.open_avvik) : null),
         tile('#/skjema?kind=opplaering', '🎓', t('training')),
@@ -1556,6 +1558,93 @@
       })) : h('p', { class: 'muted' }, t('no_entries'))));
   }
 
+  // ---------- Håndbok ----------
+  const isVideo = (u) => /youtu\.?be|vimeo\.com|\.mp4($|\?)/i.test(u || '');
+  const hbIcon = (n) => ({ folder: '📁', page: '📝', file: /^image\//.test(n.file_mime || '') ? '🖼' : '📄' }[n.kind] || (isVideo(n.url) ? '▶️' : '🔗'));
+  const companyLabel = (c) => ({ alle: t('all_companies'), toppe: 'Toppe Gartneri', baergen: 'Bærgen AS' }[c]);
+
+  async function viewHandbook() {
+    const p = qs();
+    const nodes = (await api('GET', '/api/handbook')).nodes;
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const cur = p.get('id') ? byId.get(Number(p.get('id'))) : null;
+    const q = (p.get('q') || '').trim().toLowerCase();
+    const crumbs = [];
+    for (let x = cur; x; x = byId.get(x.parent_id)) crumbs.unshift(x);
+    const children = q
+      ? nodes.filter((n) => n.kind !== 'folder' && (n.title.toLowerCase().includes(q) || (n.body || '').toLowerCase().includes(q)))
+      : nodes.filter((n) => (n.parent_id || null) === (cur ? cur.id : null));
+    const pathOf = (n) => { const a = []; for (let x = byId.get(n.parent_id); x; x = byId.get(x.parent_id)) a.unshift(x.title); return a.join(' / '); };
+    const href = (n) => (n.kind === 'folder' ? `#/handbok?id=${n.id}` : n.kind === 'page' ? `#/handbok/side?id=${n.id}` : n.kind === 'file' ? `/api/files/${n.file_id}` : n.url);
+    const ext = (n) => n.kind === 'link' || n.kind === 'file';
+    const folders = children.filter((n) => n.kind === 'folder');
+    const items = children.filter((n) => n.kind !== 'folder');
+    const search = h('input', { type: 'search', id: 'hbq', placeholder: t('search'), value: p.get('q') || '' });
+    search.addEventListener('change', () => go(`#/handbok?${cur ? 'id=' + cur.id + '&' : ''}q=${encodeURIComponent(search.value)}`));
+    const itemRow = (n) => h('li', null, h('div', { class: 'spread' },
+      h('a', { href: href(n), class: 'row plain hbitem', ...(ext(n) ? { target: '_blank', rel: 'noopener' } : {}) },
+        h('span', { class: 'hbico', 'aria-hidden': 'true' }, hbIcon(n)),
+        h('span', null, h('strong', null, n.title), q ? h('br') : null, q ? h('span', { class: 'small muted' }, pathOf(n)) : null,
+          n.kind !== 'page' && n.body ? h('span', { class: 'small muted block' }, n.body) : null)),
+      isAdmin() ? h('a', { href: `#/handbok/rediger?id=${n.id}`, class: 'small' }, t('edit')) : null));
+    const addBtns = isAdmin() && !q ? h('div', { class: 'row wrap' }, ['folder', 'link', 'file', 'page'].map((k) =>
+      h('a', { href: `#/handbok/rediger?kind=${k}${cur ? '&parent=' + cur.id : ''}`, class: 'btn secondary small' }, '+ ', t('hb_' + k)))) : null;
+    return layout('#/reg',
+      h('p', { class: 'small' }, h('a', { href: '#/handbok' }, t('handbook')), ...crumbs.map((c) => [' / ', h('a', { href: `#/handbok?id=${c.id}` }, c.title)]).flat()),
+      h('div', { class: 'spread' }, h('h1', null, cur ? cur.title : t('handbook')), cur && isAdmin() ? h('a', { href: `#/handbok/rediger?id=${cur.id}`, class: 'small' }, t('edit')) : null),
+      cur && cur.company !== 'alle' && isAdmin() ? h('p', { class: 'small muted' }, companyLabel(cur.company)) : null,
+      field('hbq', t('search_handbook'), search),
+      folders.length ? h('div', { class: 'tiles' }, folders.map((f) => h('a', { href: href(f), class: 'tile' }, h('span', { class: 'tile-ico', 'aria-hidden': 'true' }, '📁'), h('span', null, f.title),
+        h('span', { class: 'small muted' }, `${nodes.filter((x) => x.parent_id === f.id).length} ${t('hb_items')}`)))) : null,
+      items.length ? h('div', { class: 'card' }, h('ul', { class: 'list' }, items.map(itemRow))) : null,
+      !folders.length && !items.length ? h('p', { class: 'muted' }, q ? t('no_hits') : t('hb_empty')) : null,
+      addBtns);
+  }
+
+  async function viewHandbookPage() {
+    const nodes = (await api('GET', '/api/handbook')).nodes;
+    const n = nodes.find((x) => x.id === Number(qs().get('id')));
+    if (!n) return layout('#/reg', h('p', { class: 'muted' }, t('no_entries')));
+    return layout('#/reg', h('p', null, h('a', { href: n.parent_id ? `#/handbok?id=${n.parent_id}` : '#/handbok' }, '← ', t('back'))),
+      h('div', { class: 'spread' }, h('h1', null, n.title), isAdmin() ? h('a', { href: `#/handbok/rediger?id=${n.id}`, class: 'small' }, t('edit')) : null),
+      h('div', { class: 'card hbpage' }, n.body || ''));
+  }
+
+  async function viewHandbookEdit() {
+    const p = qs();
+    const nodes = (await api('GET', '/api/handbook')).nodes;
+    const n = p.get('id') ? nodes.find((x) => x.id === Number(p.get('id'))) : { kind: p.get('kind') || 'link', parent_id: p.get('parent') ? Number(p.get('parent')) : null, company: 'alle' };
+    if (!n) return layout('#/reg', h('p', { class: 'muted' }, t('no_entries')));
+    const title = h('input', { id: 'hbt', value: n.title || '' });
+    const url = h('input', { id: 'hbu', type: 'url', value: n.url || '', placeholder: 'https://' });
+    const body = h('textarea', { id: 'hbb', rows: n.kind === 'page' ? 12 : 2 }); body.value = n.body || '';
+    const file = fileInput('hbf');
+    const company = h('select', { id: 'hbc' }, ['alle', 'toppe', 'baergen'].map((c) => h('option', { value: c }, companyLabel(c)))); company.value = n.company || 'alle';
+    const folders = nodes.filter((x) => x.kind === 'folder' && x.id !== n.id);
+    const byId = new Map(nodes.map((x) => [x.id, x]));
+    const label = (f) => { const a = []; for (let x = f; x; x = byId.get(x.parent_id)) a.unshift(x.title); return a.join(' / '); };
+    const parent = h('select', { id: 'hbp' }, h('option', { value: '' }, t('handbook') + ' (' + t('top_level') + ')'), folders.map((f) => h('option', { value: f.id }, label(f)))); parent.value = n.parent_id || '';
+    const back2 = n.parent_id ? `#/handbok?id=${n.parent_id}` : '#/handbok';
+    const save = h('button', null, t('save'));
+    save.addEventListener('click', busy(save, async () => {
+      const b = { kind: n.kind, title: title.value, company: company.value, parent_id: parent.value ? Number(parent.value) : null };
+      if (n.kind === 'link') { b.url = url.value; b.body = body.value; }
+      if (n.kind === 'page') b.body = body.value;
+      if (n.kind === 'file') { b.file_id = file.get() || n.file_id; b.body = body.value; }
+      if (n.id) await api('PATCH', `/api/handbook/${n.id}`, b); else await api('POST', '/api/handbook', b);
+      toast(t('saved')); go(b.parent_id ? `#/handbok?id=${b.parent_id}` : '#/handbok');
+    }));
+    const del = n.id ? h('button', { class: 'ghost' }, t('remove')) : null;
+    if (del) del.addEventListener('click', busy(del, async () => { if (!confirm(n.kind === 'folder' ? t('hb_delete_folder') : t('confirm_delete'))) return; await api('DELETE', `/api/handbook/${n.id}`); go(back2); }));
+    return layout('#/reg', h('p', null, h('a', { href: back2 }, '← ', t('back'))), h('h1', null, (n.id ? t('edit') : t('add')) + ': ' + t('hb_' + n.kind).toLowerCase()),
+      h('div', { class: 'card' }, field('hbt', t('name'), title),
+        n.kind === 'link' ? field('hbu', t('hb_url'), url, t('hb_url_hint')) : null,
+        n.kind === 'file' ? h('div', { class: 'field' }, h('label', null, t('upload')), n.file_id ? h('p', { class: 'small' }, h('a', { href: `/api/files/${n.file_id}`, target: '_blank', rel: 'noopener' }, '📄 ', n.file_name || t('open'))) : null, file.el) : null,
+        n.kind !== 'folder' ? field('hbb', n.kind === 'page' ? t('hb_text') : t('description'), body) : null,
+        field('hbp', t('hb_parent'), parent), field('hbc', t('hb_visible_for'), company),
+        h('div', { class: 'row' }, save, del)));
+  }
+
   // ---------- Oppstart og ruting ----------
   async function loadMeta() { S.meta = await api('GET', '/api/meta'); }
 
@@ -1574,6 +1663,7 @@
     '/sproyting': viewSpray, '/plantevern': viewProducts, '/gjodsling': viewFert, '/prover': viewSamples,
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
+    '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
 

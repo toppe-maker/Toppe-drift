@@ -221,3 +221,17 @@ Object.assign(window.I18N.en, {
   key_name_ph: 'E.g. Email job LOG', create_key: 'Create new key', key_once: 'Copy the key now. It is only shown this once.', copy: 'Copy', copied: 'Copied',
   revoke: 'Revoke', revoke_confirm: 'The key stops working immediately. Continue?', revoked: 'Revoked', last_used: 'last used',
 });
+
+// Håndbok
+Object.assign(window.I18N.no, {
+  back: 'Tilbake', description: 'Beskrivelse', search: 'Søk …', handbook: 'Håndbok', search_handbook: 'Søk i håndboken', all_companies: 'Alle (Toppe Gartneri og Bærgen)',
+  hb_folder: 'Mappe', hb_link: 'Lenke / film', hb_file: 'Fil', hb_page: 'Tekstside', hb_items: 'stk', no_hits: 'Ingen treff.', hb_empty: 'Mappen er tom.',
+  top_level: 'øverste nivå', hb_url: 'Adresse (lenke)', hb_url_hint: 'F.eks. lenke til en YouTube-film eller et sikkerhetsdatablad.', hb_text: 'Tekst',
+  hb_parent: 'Ligger i mappe', hb_visible_for: 'Synlig for', hb_delete_folder: 'Mappen og alt som ligger i den slettes. Fortsette?',
+});
+Object.assign(window.I18N.en, {
+  back: 'Back', description: 'Description', search: 'Search …', handbook: 'Handbook', search_handbook: 'Search the handbook', all_companies: 'Everyone (Toppe Gartneri and Bærgen)',
+  hb_folder: 'Folder', hb_link: 'Link / video', hb_file: 'File', hb_page: 'Text page', hb_items: 'items', no_hits: 'No results.', hb_empty: 'This folder is empty.',
+  top_level: 'top level', hb_url: 'Address (link)', hb_url_hint: 'E.g. a link to a YouTube video or a safety data sheet.', hb_text: 'Text',
+  hb_parent: 'In folder', hb_visible_for: 'Visible to', hb_delete_folder: 'The folder and everything in it will be deleted. Continue?',
+});
