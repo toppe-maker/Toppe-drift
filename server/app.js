@@ -686,6 +686,8 @@ function createApp(db, opts = {}) {
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
   require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });
+  const { isoWeek, weekMonday } = require('./mottak');
+  require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday });
 
   // ----- Ruting -----
   async function handleApi(req, res, url) {

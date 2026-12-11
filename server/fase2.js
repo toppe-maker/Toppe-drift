@@ -552,6 +552,7 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     pending_hours: db.prepare("SELECT COUNT(*) n FROM time_entries WHERE status = 'pending' AND end IS NOT NULL").get().n,
     pending_absence: db.prepare("SELECT COUNT(*) n FROM absences WHERE status = 'requested'").get().n,
     mottak_avvik: db.prepare("SELECT COUNT(*) n FROM deliveries WHERE status = 'avvik'").get().n,
+    winter_suggestions: db.prepare("SELECT COUNT(*) n FROM winter_items WHERE status = 'forslag'").get().n,
   }), { manager: true });
 
   return { validate, str, numOrNull, fileExists, csv };

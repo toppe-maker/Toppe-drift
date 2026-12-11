@@ -190,7 +190,9 @@
       btn.addEventListener('click', busy(btn, async () => {
         const r = await api('POST', '/api/time/clock-out', {});
         if (r.capped) toast(t('capped'), true);
-        render();
+        // Spør (valgfritt) hva de jobbet med, hvis de har oppgaver i dag
+        const d = await api('GET', '/api/plan/day').catch(() => null);
+        if (d && d.tasks.some((x) => !x.done_at || x.date === d.date)) go('#/plan/dagslutt'); else render();
       }));
       clockCard.append(
         h('p', { class: 'muted' }, `${t('clocked_in_since')} ${fmtT(open.entry.start)} · ${job ? jobName(job) : ''}`),
@@ -214,9 +216,10 @@
       clockCard.append(h('p', { class: 'muted' }, t('not_clocked_in')), h('h3', null, t('choose_job')), list, h('div', { class: 'stack' }, btn));
     }
 
+    const dayCard = await myDayCard();
     return layout('#/',
       h('h1', null, `${t('hello')}, ${S.user.name.split(' ')[0]}!`),
-      clockCard,
+      clockCard, dayCard,
       h('div', { class: 'grid2' },
         h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('today_total')), h('div', { class: 'big' }, `${num(today)} ${t('hours_short')}`)),
         h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('week_total')), h('div', { class: 'big' }, `${num(wk)} ${t('hours_short')}`))),
@@ -449,6 +452,12 @@
         ['#/admin/fravaer', t('admin_absence'), badge(c.pending_absence)],
         ['#/admin/rapport', t('admin_report')],
         ['#/admin/plukk', t('admin_picking')],
+      ]),
+      ...sec(t('work_plan'), [
+        ['#/plan', t('work_plan')],
+        ['#/plan/ikke-utfort', t('overdue')],
+        ['#/vinter', t('winter_list'), badge(c.winter_suggestions)],
+        isAdmin() ? ['#/plan/maler', t('templates')] : null,
       ]),
       ...sec(t('reg_title'), [
         ['#/admin/innsendinger?kind=avvik', t('deviation'), badge(c.open_avvik, 'bad')],
@@ -874,6 +883,8 @@
     return layout('#/reg', h('h1', null, t('reg_title')),
       h('div', { class: 'tiles' },
         tile('#/handbok', '📚', t('handbook')),
+        tile('#/plan', '🗓', t('work_plan')),
+        tile('#/vinter', '❄', t('winter_list'), counts.winter_suggestions ? h('span', { class: 'badge warn' }, counts.winter_suggestions) : null),
         tile('#/skjema?kind=sjekkliste', '✅', t('checklists')),
         tile('#/skjema?kind=avvik', '⚠', t('report_deviation'), counts.open_avvik ? h('span', { class: 'badge bad' }, counts.open_avvik) : null),
         tile('#/skjema?kind=opplaering', '🎓', t('training')),
@@ -1645,6 +1656,302 @@
         h('div', { class: 'row' }, save, del)));
   }
 
+  // ---------- Arbeidsplan ----------
+  const dayNames = () => (S.lang === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn']);
+  const shortD = (d) => `${Number(d.slice(8))}.${Number(d.slice(5, 7))}.`;
+  const shiftText = (s) => (!s ? '–' : s.off ? (s.absence ? t('abs_' + s.absence) : t('day_off')) : `${s.start}–${s.end}`);
+  const shiftHours = (s) => { if (!s || s.off) return 0; const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)); return ((m(s.end) - m(s.start) + 1440) % 1440) / 60; };
+  const wkNum = (w) => Number(w.slice(6));
+
+  // Én oppgave som rad: avkrysning, tittel, tid-knapper for egne oppgaver.
+  function taskRow(task, opts = {}) {
+    const mine = task.assignees.some((a) => a.user_id === S.user.id);
+    const free = !task.assignees.length;
+    const done = !!task.done_at;
+    const check = h('button', { type: 'button', class: 'tcheck' + (done ? ' on' : ''), 'aria-pressed': String(done), 'aria-label': t('mark_done') }, done ? '✓' : '');
+    check.addEventListener('click', busy(check, async () => { await api('POST', `/api/tasks/${task.id}/done`, { done: !done }); render(); }));
+    const meta = [
+      opts.showDate && task.date ? `${dayNames()[(parse(task.date).getDay() + 6) % 7]} ${shortD(task.date)}` : null,
+      opts.showDate && task.week && !task.date ? t('whole_week') : null,
+      task.assignees.length ? task.assignees.map((a) => a.name.split(' ')[0]).join(', ') : t('free_task'),
+      task.estimate_hours ? `${t('estimate')} ${num(task.estimate_hours)} t` : null,
+      task.logged_hours ? `${t('logged')} ${num(task.logged_hours)} t${task.logged_days > 1 ? ` / ${task.logged_days} ${t('days_short')}` : ''}` : null,
+    ].filter(Boolean).join(' · ');
+    const timeBtns = (mine || free) && !done && opts.time ? h('div', { class: 'row timebtns' }, [1, 2, 4].map((hrs) => {
+      const b = h('button', { type: 'button', class: 'chip' }, `+${hrs} t`);
+      b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: hrs }); toast(`+${hrs} t · ${task.title}`); render(); }));
+      return b;
+    }), opts.fullDay ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('whole_day')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: opts.fullDay }); toast(`+${num(opts.fullDay)} t · ${task.title}`); render(); })); return b; })() : null) : null;
+    const take = free && !done && !isMgr() ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('take_task')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/take`); render(); })); return b; })() : null;
+    return h('li', { class: 'trow' + (done ? ' done' : '') }, h('div', { class: 'row nowrap' }, check,
+      h('div', { class: 'grow' }, h('a', { href: `#/oppgave?id=${task.id}`, class: 'plain' }, h('strong', null, task.title)),
+        task.handbook ? h('span', null, ' ', h('a', { href: task.handbook.kind === 'page' ? `#/handbok/side?id=${task.handbook.id}` : `#/handbok?id=${task.handbook.id}`, class: 'small' }, '📚')) : null,
+        h('div', { class: 'small muted' }, meta)), take), timeBtns);
+  }
+
+  // «Min dag» på Hjem
+  async function myDayCard() {
+    let d;
+    try { d = await api('GET', '/api/plan/day'); } catch { return null; }
+    const others = d.who.filter((w) => w.user_id !== S.user.id);
+    const tasks = d.tasks;
+    const open = tasks.filter((x) => !x.done_at);
+    const doneN = tasks.length - open.length;
+    const own = h('input', { id: 'owntask', placeholder: t('own_task_ph') });
+    const add = h('button', { class: 'secondary small', type: 'button' }, '+');
+    add.addEventListener('click', busy(add, async () => { if (!own.value.trim()) return; await api('POST', '/api/tasks', { title: own.value.trim(), date: d.date }); render(); }));
+    return h('div', { class: 'card myday' },
+      h('div', { class: 'spread' }, h('h2', null, t('my_day')), h('a', { href: '#/plan', class: 'small' }, t('my_week'), ' →')),
+      h('p', null, h('strong', null, d.mine && !d.mine.off ? `${t('your_shift')}: ${shiftText(d.mine)}` : (d.mine && d.mine.absence ? t('abs_' + d.mine.absence) : t('no_shift_today')))),
+      others.length ? h('p', { class: 'small muted' }, `${t('working_today')}: `, others.map((w) => `${w.name.split(' ')[0]} ${w.shift.start}–${w.shift.end}`).join(', ')) : null,
+      tasks.length ? h('ul', { class: 'list tasks' }, [...open, ...tasks.filter((x) => x.done_at)].map((x) => taskRow(x, { time: true, fullDay: shiftHours(d.mine) || 7.5 }))) : h('p', { class: 'small muted' }, t('no_tasks_today')),
+      doneN ? h('p', { class: 'small muted' }, `${doneN} ${t('done_count')}`) : null,
+      h('div', { class: 'row nowrap' }, own, add));
+  }
+
+  // Ukeplan
+  async function viewPlan() {
+    const p = qs();
+    const w = await api('GET', `/api/plan/week${p.get('week') ? '?week=' + p.get('week') : ''}`);
+    const admin = isAdmin();
+    const days = dayNames();
+    const nav = h('div', { class: 'spread weeknav' },
+      h('a', { href: `#/plan?week=${w.prev}`, class: 'btn secondary small' }, '←'),
+      h('strong', null, `${t('week')} ${wkNum(w.week)} · ${shortD(w.dates[0])}–${shortD(w.dates[6])}`),
+      h('a', { href: `#/plan?week=${w.next}`, class: 'btn secondary small' }, '→'));
+
+    // Vaktrutenett
+    const editor = h('div');
+    const openEditor = (row, i) => {
+      const s = row.days[i]; const d = w.dates[i];
+      const st = h('input', { type: 'time', value: s && !s.off ? s.start : '07:00', 'aria-label': t('from') });
+      const en = h('input', { type: 'time', value: s && !s.off ? s.end : '15:00', 'aria-label': t('to') });
+      const save = h('button', null, t('save'));
+      save.addEventListener('click', busy(save, async () => { await api('PUT', '/api/plan/shift', { user_id: row.user_id, date: d, start: st.value, end: en.value }); render(); }));
+      const off = h('button', { class: 'secondary' }, t('day_off'));
+      off.addEventListener('click', busy(off, async () => { await api('PUT', '/api/plan/shift', { user_id: row.user_id, date: d, off: true }); render(); }));
+      const reset = s && s.override ? h('button', { class: 'ghost' }, t('back_to_template')) : null;
+      if (reset) reset.addEventListener('click', busy(reset, async () => { await api('PUT', '/api/plan/shift', { user_id: row.user_id, date: d, reset: true }); render(); }));
+      editor.replaceChildren(h('div', { class: 'card' }, h('h3', null, `${row.name} · ${days[i]} ${shortD(d)}`), h('div', { class: 'grid2' }, st, en), h('div', { class: 'row' }, save, off, reset)));
+      editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    const grid = h('div', { class: 'shiftgrid-wrap' }, h('table', { class: 'shiftgrid' },
+      h('thead', null, h('tr', null, h('th', null, ''), w.dates.map((d, i) => h('th', { class: d === w.today ? 'today' : '' }, days[i], h('br'), h('span', { class: 'small muted' }, shortD(d)))), h('th', null, 't'))),
+      h('tbody', null, w.shifts.map((row) => h('tr', null, h('th', { class: 'name' }, row.name.split(' ')[0]),
+        row.days.map((s, i) => {
+          const cell = h('td', { class: [s && s.override ? 'ovr' : '', s && s.off ? 'off' : '', !s ? 'none' : '', w.dates[i] === w.today ? 'today' : ''].join(' ') }, s && !s.off ? h('span', null, s.start, h('br'), s.end) : (s && s.off ? (s.absence ? t('abs_' + s.absence) : t('day_off')) : '–'));
+          if (admin) { cell.classList.add('click'); cell.addEventListener('click', () => openEditor(row, i)); }
+          return cell;
+        }), h('td', { class: 'small' }, num(row.days.reduce((a, s) => a + shiftHours(s), 0))))))));
+
+    // Oppgaver per dag
+    const byDay = w.dates.map((d) => w.tasks.filter((x) => x.date === d));
+    const weekTasks = w.tasks.filter((x) => !x.date);
+    const taskSection = h('div', { class: 'card' }, h('h2', null, t('tasks')),
+      weekTasks.length ? [h('h3', null, t('whole_week')), h('ul', { class: 'list tasks' }, weekTasks.map((x) => taskRow(x, { time: true })))] : null,
+      ...w.dates.map((d, i) => byDay[i].length ? [h('h3', { class: d === w.today ? 'todayh' : '' }, `${days[i]} ${shortD(d)}`), h('ul', { class: 'list tasks' }, byDay[i].map((x) => taskRow(x, { time: d <= w.today })))] : null).flat().filter(Boolean),
+      !w.tasks.length ? h('p', { class: 'muted' }, t('no_tasks_week')) : null);
+
+    return layout('#/reg', h('h1', null, t('work_plan')), nav,
+      admin ? h('div', { class: 'row wrap' },
+        h('a', { href: `#/plan/ny?week=${w.week}`, class: 'btn small' }, '+ ', t('new_task')),
+        (() => { const b = h('button', { class: 'secondary small', type: 'button' }, t('copy_prev_week')); b.addEventListener('click', busy(b, async () => { if (!confirm(t('copy_prev_week_confirm'))) return; const r = await api('POST', '/api/plan/copy-week', { week: w.week }); toast(`${r.changed} ${t('changes')}`); render(); })); return b; })(),
+        h('a', { href: '#/plan/maler', class: 'btn secondary small' }, t('templates')),
+        h('a', { href: '#/plan/ikke-utfort', class: 'btn secondary small' }, t('overdue')),
+        h('a', { href: '#/vinter', class: 'btn secondary small' }, '❄ ', t('winter_list'))) : h('div', { class: 'row' }, h('a', { href: '#/vinter', class: 'btn secondary small' }, '❄ ', t('winter_list'))),
+      h('div', { class: 'card' }, h('h2', null, t('shifts')), grid, admin ? h('p', { class: 'small muted' }, t('shift_grid_hint')) : null), editor,
+      taskSection);
+  }
+
+  // Ny / endre oppgave (admin)
+  async function viewTaskEdit() {
+    const p = qs();
+    const [w, titles, hb] = await Promise.all([api('GET', `/api/plan/week${p.get('week') ? '?week=' + p.get('week') : ''}`), api('GET', '/api/tasks-titles'), api('GET', '/api/handbook')]);
+    const existing = p.get('id') ? (await api('GET', `/api/tasks/${p.get('id')}`)).task : null;
+    const winter = p.get('winter') ? (await api('GET', '/api/winter')).items.find((x) => x.id === Number(p.get('winter'))) : null;
+    const days = dayNames();
+    const dl = h('datalist', { id: 'tasktitles' }, titles.titles.map((x) => h('option', { value: x.title })));
+    const title = h('input', { id: 'tt', list: 'tasktitles', value: existing ? existing.title : (winter ? winter.title : '') });
+    title.addEventListener('change', () => { const m = titles.titles.find((x) => x.title === title.value); if (m && m.est && !est.value) est.value = m.est; });
+    const when = h('select', { id: 'tw' }, h('option', { value: 'week' }, `${t('whole_week')} (${t('week')} ${wkNum(w.week)})`), w.dates.map((d, i) => h('option', { value: d }, `${days[i]} ${shortD(d)}`)));
+    if (existing) { if (existing.date) { if (![...when.options].some((o) => o.value === existing.date)) when.append(h('option', { value: existing.date }, shortD(existing.date))); when.value = existing.date; } else when.value = 'week'; }
+    else if (p.get('date')) when.value = p.get('date');
+    const est = h('input', { id: 'te', type: 'text', inputmode: 'decimal', value: existing && existing.estimate_hours != null ? existing.estimate_hours : '', placeholder: t('hours_short') });
+    const notes = h('textarea', { id: 'tn', rows: 2 }); notes.value = existing ? existing.notes || '' : (winter ? winter.description || '' : '');
+    const picked = new Set(existing ? existing.assignees.map((a) => a.user_id) : []);
+    const working = (uidv) => { const r = w.shifts.find((s) => s.user_id === uidv); return r ? r.days.some((s) => s && !s.off) : false; };
+    const people = h('div', { class: 'choices' });
+    const drawPeople = () => people.replaceChildren(...S.meta.people.map((u) => h('button', { type: 'button', class: 'choice' + (picked.has(u.id) ? ' selected' : ''), onclick: () => { if (picked.has(u.id)) picked.delete(u.id); else picked.add(u.id); drawPeople(); } }, (picked.has(u.id) ? '✓ ' : '') + u.name.split(' ')[0], working(u.id) ? '' : ' ·')));
+    drawPeople();
+    const pages = hb.nodes.filter((n) => n.kind !== 'folder');
+    const hbSel = h('select', { id: 'th' }, h('option', { value: '' }, '–'), pages.map((n) => h('option', { value: n.id }, n.title)));
+    if (existing && existing.handbook_id) hbSel.value = existing.handbook_id;
+    const repeat = h('select', { id: 'tr' }, h('option', { value: '' }, t('no_repeat')), h('option', { value: '1' }, t('every_week')), h('option', { value: '2' }, t('every_2_weeks')));
+    const save = h('button', null, t('save'));
+    save.addEventListener('click', busy(save, async () => {
+      const b = { title: title.value, notes: notes.value, estimate_hours: est.value, user_ids: [...picked], handbook_id: hbSel.value ? Number(hbSel.value) : null };
+      if (when.value === 'week') b.week = w.week; else b.date = when.value;
+      if (existing) await api('PATCH', `/api/tasks/${existing.id}`, b);
+      else {
+        if (repeat.value) { const day = when.value === 'week' ? w.dates[0] : when.value; b.date = day; delete b.week; b.repeat = { weekdays: [((parse(day).getDay() + 6) % 7) + 1], every_weeks: Number(repeat.value) }; }
+        if (winter) b.winter_id = winter.id;
+        await api('POST', '/api/tasks', b);
+      }
+      toast(t('saved')); go(winter ? '#/vinter' : `#/plan?week=${w.week}`);
+    }));
+    return layout('#/reg', h('p', null, h('a', { href: `#/plan?week=${w.week}` }, '← ', t('work_plan'))), h('h1', null, existing ? t('edit_task') : t('new_task')),
+      winter ? h('div', { class: 'notice' }, '❄ ', t('from_winter_list')) : null,
+      h('div', { class: 'card' }, dl, field('tt', t('task'), title),
+        h('div', { class: 'grid2' }, field('tw', t('when'), when), field('te', t('estimate_hours'), est)),
+        h('div', { class: 'field' }, h('label', null, t('who')), h('div', { class: 'small muted' }, t('who_hint')), people),
+        !existing ? field('tr', t('repeat'), repeat) : null,
+        field('th', t('link_handbook'), hbSel), field('tn', t('note'), notes), save));
+  }
+
+  // Oppgavedetaljer
+  async function viewTask() {
+    const task = (await api('GET', `/api/tasks/${Number(qs().get('id'))}`)).task;
+    const wk = task.week || (task.date ? isoWeekOf(task.date) : '');
+    const admin = isAdmin();
+    const del = admin || (task.own && task.created_by === S.user.id) ? h('button', { class: 'ghost' }, t('remove')) : null;
+    if (del) del.addEventListener('click', busy(del, async () => {
+      let series = false;
+      if (task.series_id && admin) series = confirm(t('delete_series_q'));
+      else if (!confirm(t('confirm_delete'))) return;
+      await api('DELETE', `/api/tasks/${task.id}${series ? '?series=1' : ''}`); go(`#/plan?week=${wk}`);
+    }));
+    const over = task.estimate_hours && task.logged_hours > task.estimate_hours;
+    return layout('#/reg', h('p', null, h('a', { href: `#/plan?week=${wk}` }, '← ', t('work_plan'))),
+      h('h1', null, task.title, task.done_at ? h('span', { class: 'badge ok' }, ' ✓') : null),
+      h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
+        task.notes ? h('p', { class: 'hbpage' }, task.notes) : null,
+        task.series_id ? h('p', { class: 'small muted' }, '🔁 ', t('repeating_task')) : null),
+      h('div', { class: 'card' }, h('h2', null, t('time_logged')),
+        h('p', { class: over ? 'notice error' : '' }, `${num(task.logged_hours)} t ${t('over')} ${task.logged_days} ${t('days_short')}`, task.estimate_hours ? ` · ${t('estimate')} ${num(task.estimate_hours)} t` : ''),
+        task.time.length ? h('ul', { class: 'list' }, task.time.map((x) => h('li', { class: 'spread' }, h('span', null, `${fmtD(x.date)} · ${x.name}`), h('span', null, `${num(x.hours)} t`)))) : h('p', { class: 'muted small' }, t('no_entries')),
+        (() => { const b = h('button', { class: 'ghost small' }, t('undo_last_time')); b.addEventListener('click', busy(b, async () => { await api('DELETE', `/api/tasks/${task.id}/time`); render(); })); return b; })()),
+      h('div', { class: 'row' }, admin ? h('a', { href: `#/plan/ny?id=${task.id}&week=${wk}`, class: 'btn secondary' }, t('edit')) : null, del));
+  }
+  // ISO-uke i nettleseren
+  function isoWeekOf(ds) {
+    const d = parse(ds); const day = (d.getDay() + 6) % 7; d.setDate(d.getDate() - day + 3);
+    const y = d.getFullYear(); const jan4 = new Date(y, 0, 4); const wk = 1 + Math.round(((d - jan4) / 864e5 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+    return `${y}-W${pad(wk)}`;
+  }
+
+  // Ukemaler
+  async function viewTemplates() {
+    const data = await api('GET', '/api/plan/templates');
+    const days = dayNames();
+    const card = (u) => {
+      const inputs = days.map((dn, i) => {
+        const r = u.rows.find((x) => x.weekday === i + 1);
+        return h('input', { value: r ? `${r.start}-${r.end}` : '', placeholder: '07-15', 'aria-label': dn, class: 'tplin' });
+      });
+      const first = u.rows[0] || {};
+      const from = h('input', { type: 'date', value: first.valid_from || '', 'aria-label': t('valid_from') });
+      const to = h('input', { type: 'date', value: first.valid_to || '', 'aria-label': t('valid_to') });
+      const norm = (s) => { const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(s.trim()); return m ? `${pad(Number(m[1]))}:${m[2] || '00'}` : null; };
+      const save = h('button', { class: 'secondary small' }, t('save'));
+      save.addEventListener('click', busy(save, async () => {
+        const rows = [];
+        for (let i = 0; i < 7; i++) {
+          const v = inputs[i].value.trim(); if (!v) continue;
+          const [a, b] = v.split(/[-–]/).map(norm);
+          if (!a || !b) { inputs[i].focus(); toast(t('time_format'), true); return; }
+          rows.push({ weekday: i + 1, start: a, end: b });
+        }
+        await api('PUT', `/api/plan/templates/${u.id}`, { rows, valid_from: from.value, valid_to: to.value }); toast(t('saved'));
+      }));
+      return h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h3', null, u.name), save),
+        h('div', { class: 'tplgrid' }, days.map((dn, i) => h('label', null, h('span', { class: 'small muted' }, dn), inputs[i]))),
+        h('div', { class: 'grid2' }, h('label', null, h('span', { class: 'small muted' }, t('valid_from')), from), h('label', null, h('span', { class: 'small muted' }, t('valid_to')), to)));
+    };
+    return layout('#/reg', h('p', null, h('a', { href: '#/plan' }, '← ', t('work_plan'))), h('h1', null, t('templates')),
+      h('p', { class: 'small muted' }, t('templates_hint')), ...data.users.map(card));
+  }
+
+  // Ikke utført
+  async function viewOverdue() {
+    const list = (await api('GET', '/api/tasks-overdue')).tasks;
+    const row = (x) => {
+      const mv = h('button', { class: 'secondary small' }, t('move_today'));
+      mv.addEventListener('click', busy(mv, async () => { await api('PATCH', `/api/tasks/${x.id}`, { date: todayStr() }); render(); }));
+      const wi = h('button', { class: 'secondary small' }, '❄ ', t('to_winter'));
+      wi.addEventListener('click', busy(wi, async () => { await api('POST', `/api/tasks/${x.id}/to-winter`); render(); }));
+      const del = h('button', { class: 'ghost small' }, t('remove'));
+      del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/tasks/${x.id}`); render(); }));
+      return h('li', null, h('a', { href: `#/oppgave?id=${x.id}`, class: 'plain' }, h('strong', null, x.title)),
+        h('div', { class: 'small muted' }, [x.date ? fmtD(x.date) : `${t('week')} ${wkNum(x.week)}`, x.assignees.map((a) => a.name.split(' ')[0]).join(', ') || t('free_task'), x.logged_hours ? `${num(x.logged_hours)} t` : null].filter(Boolean).join(' · ')),
+        h('div', { class: 'row' }, mv, wi, del));
+    };
+    return layout('#/reg', h('p', null, h('a', { href: '#/plan' }, '← ', t('work_plan'))), h('h1', null, t('overdue')),
+      h('div', { class: 'card' }, list.length ? h('ul', { class: 'list' }, list.map(row)) : h('p', { class: 'muted' }, t('nothing_overdue'))));
+  }
+
+  // Vinterlista
+  async function viewWinter() {
+    const items = (await api('GET', '/api/winter')).items;
+    const admin = isAdmin();
+    const sizeL = (s) => (s ? t('size_' + s) : '');
+    const prioL = (p) => t('prio_' + p);
+    const item = (x) => {
+      const actions = [];
+      if (admin && x.status === 'forslag') {
+        const ok = h('button', { class: 'small' }, t('approve'));
+        ok.addEventListener('click', busy(ok, async () => { await api('PATCH', `/api/winter/${x.id}`, { status: 'godkjent' }); render(); }));
+        const no = h('button', { class: 'ghost small' }, t('reject'));
+        no.addEventListener('click', busy(no, async () => { await api('PATCH', `/api/winter/${x.id}`, { status: 'avvist' }); render(); }));
+        actions.push(ok, no);
+      }
+      if (admin && x.status === 'godkjent') {
+        const pr = h('select', { 'aria-label': t('priority'), class: 'small' }, [1, 2, 3].map((n) => h('option', { value: n }, prioL(n)))); pr.value = x.priority;
+        pr.addEventListener('change', async () => { await api('PATCH', `/api/winter/${x.id}`, { priority: Number(pr.value) }); render(); });
+        actions.push(pr, h('a', { href: `#/plan/ny?winter=${x.id}`, class: 'btn secondary small' }, '🗓 ', t('plan_it')));
+      }
+      if (admin && x.status !== 'forslag') {
+        const del = h('button', { class: 'ghost small' }, t('remove'));
+        del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/winter/${x.id}`); render(); }));
+        actions.push(del);
+      }
+      return h('li', null, h('div', { class: 'spread' }, h('strong', null, x.title), h('span', { class: 'badge ' + ({ forslag: 'warn', godkjent: '', planlagt: '', ferdig: 'ok', avvist: 'bad' }[x.status]) }, t('ws_' + x.status))),
+        x.description ? h('div', { class: 'small' }, x.description) : null,
+        h('div', { class: 'small muted' }, [x.area_name, sizeL(x.size), x.status !== 'forslag' ? prioL(x.priority) : null, x.suggested_by_name ? `${t('suggested_by')} ${x.suggested_by_name}` : null,
+          x.task_id ? (x.task_date ? fmtD(x.task_date) : `${t('week')} ${wkNum(x.task_week)}`) : null].filter(Boolean).join(' · ')),
+        x.photo_ids.length ? answerText({ type: 'photo' }, x.photo_ids) : null,
+        x.task_id ? h('a', { href: `#/oppgave?id=${x.task_id}`, class: 'small' }, t('open_task')) : null,
+        actions.length ? h('div', { class: 'row' }, actions) : null);
+    };
+    const groups = [['forslag', admin ? t('ws_head_forslag') : t('my_suggestions')], ['godkjent', t('ws_head_godkjent')], ['planlagt', t('ws_head_planlagt')], ['ferdig', t('ws_head_ferdig')]];
+    // Foreslå
+    const title = h('input', { id: 'wt' });
+    const desc = h('textarea', { id: 'wd', rows: 2 });
+    const area = areaSelect('wa');
+    let size = null; const sizeC = choiceButtons('ws', ['liten', 'middels', 'stor'].map((s) => [s, sizeL(s)]), (v) => { size = v; });
+    const photo = photoInput('wp');
+    const send = h('button', null, admin ? t('add_to_list') : t('send_suggestion'));
+    send.addEventListener('click', busy(send, async () => {
+      if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
+      await api('POST', '/api/winter', { title: title.value, description: desc.value, area_id: area.value ? Number(area.value) : null, size, photo_ids: photo.get() });
+      toast(admin ? t('saved') : t('suggestion_sent')); render();
+    }));
+    return layout('#/reg', h('p', null, h('a', { href: '#/plan' }, '← ', t('work_plan'))), h('h1', null, '❄ ', t('winter_list')),
+      h('p', { class: 'small muted' }, t('winter_hint')),
+      ...groups.map(([st, head]) => { const list = items.filter((x) => x.status === st); return list.length ? h('div', { class: 'card' }, h('h2', null, head, ` (${list.length})`), h('ul', { class: 'list' }, list.map(item))) : null; }),
+      h('div', { class: 'card' }, h('h2', null, admin ? t('add_to_list') : t('suggest_task')), field('wt', t('what_needs_doing'), title), field('wd', t('description'), desc),
+        field('wa', t('where'), area), h('div', { class: 'field' }, h('label', null, t('how_big')), sizeC.el), h('div', { class: 'field' }, h('label', null, t('add_photo')), photo.el), send),
+      admin && items.some((x) => x.status === 'avvist') ? h('details', { class: 'card' }, h('summary', null, `${t('ws_avvist')} (${items.filter((x) => x.status === 'avvist').length})`), h('ul', { class: 'list' }, items.filter((x) => x.status === 'avvist').map(item))) : null);
+  }
+
+  // Etter utstempling: hva jobbet du med i dag?
+  async function viewDayEnd() {
+    const d = await api('GET', '/api/plan/day');
+    const tasks = d.tasks.filter((x) => !x.done_at || x.date === d.date);
+    return layout('#/', h('h1', null, t('day_end_title')), h('p', { class: 'muted' }, t('day_end_hint')),
+      h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, tasks.map((x) => taskRow(x, { time: true, fullDay: shiftHours(d.mine) || 7.5 })))),
+      h('a', { href: '#/', class: 'btn block' }, t('done')));
+  }
+
   // ---------- Oppstart og ruting ----------
   async function loadMeta() { S.meta = await api('GET', '/api/meta'); }
 
@@ -1664,6 +1971,7 @@
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
+    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
 

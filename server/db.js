@@ -5,6 +5,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { SCHEMA2, seed2 } = require('./schema2');
 const { SCHEMA3, seed3 } = require('./mottak');
 const { SCHEMA4 } = require('./handbok');
+const { SCHEMA5 } = require('./plan');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS companies (
@@ -188,6 +189,7 @@ function open(file) {
   db.exec(SCHEMA2);
   db.exec(SCHEMA3);
   db.exec(SCHEMA4);
+  db.exec(SCHEMA5);
   migrate(db);
   seedBase(db);
   seed2(db);
