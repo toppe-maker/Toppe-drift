@@ -138,3 +138,18 @@ test('varemottak: integrasjon, mottak med avvik, behandling', async () => {
   await jorn('DELETE', `/api/api-keys/${keyId}`);
   assert.equal((await api('GET', '/api/integration/deliveries')).status, 401);
 });
+
+test('varemottak: brett per vare fra brettstørrelse (også urotede stiklinger)', async () => {
+  const jorn = await client('jorn@x.no');
+  const k = (await jorn('POST', '/api/api-keys', { name: 'brett' })).body.token;
+  const api = integ(k);
+  const saved = await api('POST', '/api/integration/tray-sizes', { sizes: { 2402339: 106, 30221074: 285, U2403202: 100, 2403202: 106, 'x;drop': 5 } });
+  assert.equal(saved.body.saved, 4);
+  await api('POST', '/api/integration/deliveries', { deliveries: [{ ext_key: 'LOG-1-2027-02-01', kind: 'ordrebekreftelse', expected_date: '2027-02-01',
+    lines: [{ item_no: '2402339', name: 'La Rita', qty_ordered: 424 }, { item_no: '30221074', name: 'Cornet', qty_ordered: 1425 }, { item_no: '2403202', name: 'Surf', qty_ordered: 500 }, { item_no: '999', name: 'Ukjent', qty_ordered: 7 }] }] });
+  const id = (await jorn('GET', '/api/deliveries?status=open')).body.deliveries.find((d) => d.title && d.title.includes('LOG')).id;
+  const d = (await jorn('GET', `/api/deliveries/${id}`)).body.delivery;
+  const tr = Object.fromEntries(d.lines.map((l) => [l.item_no, l.trays]));
+  assert.deepEqual(tr, { 2402339: 4, 30221074: 5, 2403202: 5, 999: null });
+  assert.equal(d.trays, null); // ukjent brettstørrelse på én linje
+});

@@ -1364,13 +1364,20 @@
     l.qty_packed != null ? `${t('q_packed')} ${num(l.qty_packed, 0)}` : null,
   ].filter(Boolean).join(' · ');
   const weekLabel = (w) => (w ? `${t('week')} ${Number(w.slice(6))}` : '');
+  // Brett først (lettere å telle i mottaket), planter i parentes.
+  const trayText = (l, qty) => {
+    if (qty == null) return '';
+    if (!l.tray_size) return `${num(qty, 0)} ${l.unit || ''}`.trim();
+    const tr = qty / l.tray_size;
+    return `${num(tr, 1)} ${t('trays')}`;
+  };
 
   async function viewMottak() {
     const [open, done] = await Promise.all([api('GET', '/api/deliveries?status=open'), api('GET', '/api/deliveries')]);
     const curWeek = open.week;
     const row = (d) => h('li', null, h('a', { href: `#/mottak/vis?id=${d.id}`, class: 'spread plain' },
       h('span', null, h('strong', null, d.title || d.order_no || '–'), h('br'),
-        h('span', { class: 'small muted' }, [d.supplier, d.order_no ? `${t('order')} ${d.order_no}` : null, d.week ? weekLabel(d.week) : null, d.expected_date ? fmtD(d.expected_date) : null, `${d.line_count} ${t('lines')}`].filter(Boolean).join(' · '))),
+        h('span', { class: 'small muted' }, [d.supplier, d.order_no ? `${t('order')} ${d.order_no}` : null, d.week ? weekLabel(d.week) : null, d.expected_date ? fmtD(d.expected_date) : null, d.trays != null ? `${num(d.trays, 1)} ${t('trays')}` : `${d.line_count} ${t('lines')}`].filter(Boolean).join(' · '))),
       h('span', { class: 'row' }, d.warning_count ? h('span', { class: 'badge warn', title: t('warnings') }, `⚠ ${d.warning_count}`) : null,
         d.status !== 'ventet' ? deliveryStatusBadge(d.status) : null, h('span', { 'aria-hidden': 'true' }, '›'))));
     const now = open.deliveries.filter((d) => !d.week || d.week <= curWeek);
@@ -1398,6 +1405,7 @@
       h('p', null, h('a', { href: '#/mottak' }, '← ', t('goods_receipt'))),
       h('h1', null, d.title || d.order_no, ' ', deliveryStatusBadge(d.status)),
       h('p', { class: 'small muted' }, [d.supplier, d.order_no ? `${t('order')} ${d.order_no}` : null, d.week ? weekLabel(d.week) : null, d.expected_date ? fmtD(d.expected_date) : null].filter(Boolean).join(' · ')),
+      d.trays != null ? h('div', { class: 'notice ok' }, h('strong', null, `${t('total')}: ${num(d.trays, 1)} ${t('trays')}`), ` (${num(d.trays / 40, 1)} ${t('carts')})`) : null,
       h('div', { class: 'row' },
         h('span', { class: 'badge ' + (d.has_confirmation ? 'ok' : '') }, (d.has_confirmation ? '✓ ' : '– ') + t('src_confirmation')),
         h('span', { class: 'badge ' + (d.has_packing_slip ? 'ok' : '') }, (d.has_packing_slip ? '✓ ' : '– ') + t('src_packing_slip'))),
@@ -1410,11 +1418,13 @@
       const st = { result: null };
       state.set(l.id, st);
       const detail = h('div', { class: 'stack' });
-      const qty = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': t('qty_received'), placeholder: t('qty_received') });
+      const qtyLbl = l.tray_size ? t('trays_received') : t('qty_received');
+      const qty = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': qtyLbl, placeholder: qtyLbl });
+      const qtyVal = () => { const v = qty.value.trim().replace(',', '.'); if (!v) return null; const n = Number(v); return Number.isFinite(n) && l.tray_size ? n * l.tray_size : v; };
       const note = h('input', { type: 'text', 'aria-label': t('note'), placeholder: t('what_wrong') });
       const photo = photoInput(`lp_${l.id}`);
       const kind = choiceButtons(`lk_${l.id}`, RESULT_KEYS.map((k) => [k, t('res_' + k)]), (v) => { st.result = v || 'avvik'; });
-      st.get = () => ({ id: l.id, result: st.result === 'ok' ? 'ok' : (kind.get() || null), qty_received: st.result === 'ok' ? null : (qty.value.trim() || null), note: note.value.trim(), photo_ids: photo.get() });
+      st.get = () => ({ id: l.id, result: st.result === 'ok' ? 'ok' : (kind.get() || null), qty_received: st.result === 'ok' ? null : qtyVal(), note: note.value.trim(), photo_ids: photo.get() });
       const okBtn = h('button', { type: 'button', class: 'choice' }, '✓ ', t('ok'));
       const badBtn = h('button', { type: 'button', class: 'choice' }, '✗ ', t('deviation_short'));
       const li = h('li', { class: 'dline', 'data-line': l.id });
@@ -1429,7 +1439,8 @@
       badBtn.addEventListener('click', () => { st.result = 'avvik'; li.classList.remove('missing'); draw(); });
       const exp = expectedQty(l);
       li.append(
-        h('div', { class: 'spread' }, h('strong', null, l.name), exp != null ? h('span', { class: 'big-num' }, `${num(exp, 0)} ${l.unit || ''}`) : null),
+        h('div', { class: 'spread' }, h('strong', null, l.name), exp != null ? h('span', { class: 'big-num' }, trayText(l, exp)) : null),
+        l.tray_size && exp != null ? h('div', { class: 'small muted' }, `${num(exp, 0)} ${t('plants')} · ${l.tray_size} ${t('per_tray')}`) : null,
         h('div', { class: 'small muted' }, [l.item_no, qtyLine(l)].filter(Boolean).join(' · ')),
         l.warnings.length ? h('div', { class: 'row' }, l.warnings.map((w) => h('span', { class: 'badge warn' }, '⚠ ', t('w_' + w)))) : null,
         h('div', { class: 'choices' }, okBtn, badBtn), detail);
@@ -1496,7 +1507,7 @@
     const resBadge = (r) => h('span', { class: 'badge ' + (r === 'ok' ? 'ok' : 'bad') }, r === 'ok' ? '✓' : t('res_' + r));
     const lineList = h('ul', { class: 'list' }, d.lines.map((l) => h('li', null,
       h('div', { class: 'spread' }, h('strong', null, l.name, l.extra ? h('span', { class: 'small muted' }, ` (${t('extra_short')})`) : null), l.result ? resBadge(l.result) : null),
-      h('div', { class: 'small muted' }, [l.item_no, qtyLine(l), l.qty_received != null ? `${t('q_received')} ${num(l.qty_received, 0)}` : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'small muted' }, [l.item_no, qtyLine(l), l.qty_received != null ? `${t('q_received')} ${l.tray_size ? trayText(l, l.qty_received) + ' (' + num(l.qty_received, 0) + ')' : num(l.qty_received, 0)}` : null].filter(Boolean).join(' · ')),
       l.note ? h('div', { class: 'small' }, l.note) : null,
       l.photo_ids.length ? answerText({ type: 'photo' }, l.photo_ids) : null)));
     const check = d.check ? h('div', { class: 'card' }, h('h2', null, t('receipt_checklist'), d.check.flagged ? h('span', { class: 'badge bad' }, ' !') : null),

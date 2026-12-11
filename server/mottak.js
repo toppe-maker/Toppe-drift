@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_dline_deliv ON delivery_lines(delivery_id);
 
+CREATE TABLE IF NOT EXISTS item_trays (
+  item_no TEXT PRIMARY KEY,               -- LOG-varenummer, U-prefiks for urotede stiklinger
+  tray_size INTEGER NOT NULL,             -- planter per brett
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS api_keys (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -127,14 +133,27 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     if (l.qty_ordered == null && l.qty_plan == null && l.qty_packed != null && !l.extra) w.push('ikke_bestilt');
     return w;
   };
+  // Brettstørrelse: varenummer eller U+varenummer (urotede stiklinger). Velg den som går opp.
+  const traySize = (itemNo, qty) => {
+    if (!itemNo) return null;
+    const c = [itemNo, 'U' + itemNo].map((k) => db.prepare('SELECT tray_size FROM item_trays WHERE item_no = ?').get(k)).filter(Boolean).map((r) => r.tray_size);
+    if (!c.length) return null;
+    return (qty != null && c.find((b) => qty % b === 0)) || c[0];
+  };
   const lines = (id) => db.prepare('SELECT * FROM delivery_lines WHERE delivery_id = ? ORDER BY sort, id').all(id)
-    .map((l) => ({ ...l, photo_ids: parseIds(l.photo_ids), warnings: lineWarnings(l) }));
+    .map((l) => {
+      const exp = l.qty_packed ?? l.qty_ordered ?? l.qty_plan;
+      const size = traySize(l.item_no, exp);
+      return { ...l, photo_ids: parseIds(l.photo_ids), warnings: lineWarnings(l), tray_size: size,
+        trays: size && exp != null ? Math.round((exp / size) * 10) / 10 : null };
+    });
   const out = (d, withLines = true) => {
     const ls = lines(d.id);
     return {
       ...d, photo_ids: parseIds(d.photo_ids),
       line_count: ls.length, warning_count: ls.filter((l) => l.warnings.length).length,
       bad_count: ls.filter((l) => l.result && l.result !== 'ok').length,
+      trays: ls.length && ls.every((l) => l.trays != null) ? Math.round(ls.reduce((a, l) => a + l.trays, 0) * 10) / 10 : null,
       ...(withLines ? { lines: ls } : {}),
     };
   };
@@ -327,6 +346,26 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     db.prepare("UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?").run(k.id);
     return k;
   };
+
+  // Brettstørrelser per varenummer (fra plantebestillingen). Nøkkel eller admin.
+  route('POST', '/api/integration/tray-sizes', async (ctx) => {
+    if (!(ctx.user && ctx.user.role === 'admin')) keyFromHeader(ctx);
+    const sizes = ctx.body.sizes && typeof ctx.body.sizes === 'object' ? Object.entries(ctx.body.sizes) : [];
+    if (!sizes.length || sizes.length > 10000) throw bad('invalid_sizes');
+    const up = db.prepare(`INSERT INTO item_trays (item_no, tray_size) VALUES (?, ?)
+      ON CONFLICT(item_no) DO UPDATE SET tray_size = excluded.tray_size, updated_at = datetime('now')`);
+    let n = 0;
+    db.exec('BEGIN');
+    try {
+      for (const [k, v] of sizes) {
+        const size = Number(v);
+        if (!/^U?\d{4,9}$/.test(k) || !Number.isInteger(size) || size < 1 || size > 5000) continue;
+        up.run(k, size); n++;
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return { saved: n };
+  }, { auth: false });
 
   route('GET', '/api/integration/deliveries', async (ctx) => {
     keyFromHeader(ctx);
