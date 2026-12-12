@@ -524,11 +524,12 @@ function createApp(db, opts = {}) {
     const j = getJob(Number(ctx.params.id));
     if (!j) throw new HttpError(404, 'not_found');
     const b = ctx.body;
-    db.prepare('UPDATE jobs SET name_no = ?, name_en = ?, company = ?, is_picking = ?, active = ?, color = ? WHERE id = ?').run(
+    db.prepare('UPDATE jobs SET name_no = ?, name_en = ?, company = ?, is_picking = ?, active = ?, color = ?, sort = ? WHERE id = ?').run(
       b.name_no ?? j.name_no, b.name_en ?? j.name_en,
       ['toppe', 'baergen'].includes(b.company) ? b.company : j.company,
       b.is_picking === undefined ? j.is_picking : (b.is_picking ? 1 : 0),
-      b.active === undefined ? j.active : (b.active ? 1 : 0), b.color ?? j.color, j.id);
+      b.active === undefined ? j.active : (b.active ? 1 : 0), b.color ?? j.color,
+      b.sort === undefined ? j.sort : (Number(b.sort) || 0), j.id);
     return { job: getJob(j.id) };
   }, { admin: true });
 
