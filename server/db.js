@@ -179,6 +179,11 @@ function migrate(db) {
   if (!fcols.includes('item_ids')) db.exec('ALTER TABLE fert_log ADD COLUMN item_ids TEXT');
   const plcols = db.prepare('PRAGMA table_info(fert_plans)').all().map((c) => c.name);
   if (!plcols.includes('file_ids')) db.exec('ALTER TABLE fert_plans ADD COLUMN file_ids TEXT');
+  // Arbeidsplan: bilder på oppgaver
+  for (const tbl of ['tasks', 'task_series']) {
+    const c = db.prepare(`PRAGMA table_info(${tbl})`).all().map((x) => x.name);
+    if (c.length && !c.includes('photo_ids')) db.exec(`ALTER TABLE ${tbl} ADD COLUMN photo_ids TEXT`);
+  }
   // Håndbok: tittel på engelsk og språk per element
   const hcols = db.prepare('PRAGMA table_info(handbook_nodes)').all().map((c) => c.name);
   if (hcols.length && !hcols.includes('title_en')) db.exec('ALTER TABLE handbook_nodes ADD COLUMN title_en TEXT');

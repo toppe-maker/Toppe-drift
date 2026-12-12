@@ -307,3 +307,13 @@ Object.assign(window.I18N.en, {
   lang_all: 'All languages', lang_no_only: 'Norwegian only', lang_en_only: 'English only', title_no: 'Title (Norwegian)', title_en: 'Title (English)',
   title_en_hint: 'Shown to people using the app in English. Empty = same as Norwegian.', hb_language: 'Language of the content',
 });
+
+// Bilder på oppgaver
+Object.assign(window.I18N.no, {
+  photos: 'Bilder', task_description: 'Beskrivelse', no_photos: 'Ingen bilder ennå.',
+  task_photos_hint: 'F.eks. hvor det er, hvordan det skal se ut, eller en skisse. Vises når man trykker på oppgaven.',
+});
+Object.assign(window.I18N.en, {
+  photos: 'Photos', task_description: 'Description', no_photos: 'No photos yet.',
+  task_photos_hint: 'E.g. where it is, how it should look, or a sketch. Shown when the task is opened.',
+});

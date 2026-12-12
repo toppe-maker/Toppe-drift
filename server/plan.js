@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS task_series (            -- faste oppgaver
   user_ids TEXT,                                     -- JSON-liste, tom = ledig oppgave
   estimate_hours REAL,
   handbook_id INTEGER REFERENCES handbook_nodes(id) ON DELETE SET NULL,
+  photo_ids TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   series_id INTEGER REFERENCES task_series(id) ON DELETE SET NULL,
   winter_id INTEGER,
   own INTEGER NOT NULL DEFAULT 0,                    -- lagt inn av den ansatte selv
+  photo_ids TEXT,                                    -- bilder med mer informasjon (JSON-liste)
   created_by INTEGER REFERENCES users(id),
   done_at TEXT,
   done_by INTEGER REFERENCES users(id),
@@ -201,11 +203,13 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
   }, { admin: true });
 
   // ---------- Oppgaver ----------
+  const photos = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(fileExists))].slice(0, 20);
+  const parsePhotos = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
   const taskOut = (t) => {
     const assignees = db.prepare('SELECT a.user_id, u.name FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = ? ORDER BY u.name').all(t.id);
     const time = db.prepare('SELECT COALESCE(SUM(hours),0) h, COUNT(DISTINCT date) d FROM task_time WHERE task_id = ?').get(t.id);
     const hb = t.handbook_id ? db.prepare('SELECT id, title, kind FROM handbook_nodes WHERE id = ?').get(t.handbook_id) : null;
-    return { ...t, assignees, logged_hours: time.h, logged_days: time.d, handbook: hb || null };
+    return { ...t, photo_ids: parsePhotos(t.photo_ids), assignees, logged_hours: time.h, logged_days: time.d, handbook: hb || null };
   };
   const taskList = ({ dates, week, user, all, mineOnly }) => {
     const rows = db.prepare(`SELECT * FROM tasks WHERE date IN (${dates.map(() => '?').join(',')}) OR week = ? ORDER BY COALESCE(date, '0'), id`).all(...dates, week).map(taskOut);
@@ -232,8 +236,8 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
         if (d < s.start_date || (s.end_date && d > s.end_date) || !days.includes(weekday(d))) continue;
         const weeksSince = Math.round((Date.parse(weekMonday(isoWeek(d))) - Date.parse(startMon)) / (7 * 86400000));
         if (weeksSince % (s.every_weeks || 1) !== 0) continue;
-        const r = db.prepare('INSERT OR IGNORE INTO tasks (title, notes, date, estimate_hours, handbook_id, series_id, created_by) VALUES (?,?,?,?,?,?,?)')
-          .run(s.title, s.notes, d, s.estimate_hours, s.handbook_id, s.id, s.created_by);
+        const r = db.prepare('INSERT OR IGNORE INTO tasks (title, notes, date, estimate_hours, handbook_id, series_id, created_by, photo_ids) VALUES (?,?,?,?,?,?,?,?)')
+          .run(s.title, s.notes, d, s.estimate_hours, s.handbook_id, s.id, s.created_by, s.photo_ids || '[]');
         if (r.changes) setAssignees(Number(r.lastInsertRowid), JSON.parse(s.user_ids || '[]'));
       }
     }
@@ -261,14 +265,17 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
       const days = ids(b.repeat.weekdays).filter((d) => d >= 1 && d <= 7);
       if (!days.length) throw bad('invalid_repeat');
       const start = f.date || weekMonday(f.week);
-      const r = db.prepare(`INSERT INTO task_series (title, notes, weekdays, every_weeks, start_date, end_date, user_ids, estimate_hours, handbook_id, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      const r = db.prepare(`INSERT INTO task_series (title, notes, weekdays, every_weeks, start_date, end_date, user_ids, estimate_hours, handbook_id, created_by, photo_ids) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
         .run(f.title, f.notes, days.join(','), Math.min(8, Math.max(1, Number(b.repeat.every_weeks) || 1)), start,
-          b.repeat.end_date && RE_D.test(b.repeat.end_date) ? b.repeat.end_date : null, JSON.stringify(assignees), f.est, f.handbook, ctx.user.id);
+          b.repeat.end_date && RE_D.test(b.repeat.end_date) ? b.repeat.end_date : null, JSON.stringify(assignees), f.est, f.handbook, ctx.user.id, JSON.stringify(photos(b.photo_ids)));
       materializeSeries(isoWeek(start));
       return { series_id: Number(r.lastInsertRowid) };
     }
-    const r = db.prepare('INSERT INTO tasks (title, notes, date, week, estimate_hours, handbook_id, own, created_by, winter_id) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(f.title, f.notes, f.date, f.week, f.est, f.handbook, admin ? 0 : 1, ctx.user.id, admin && b.winter_id ? Number(b.winter_id) : null);
+    // Bilder fra vinterlista følger med når gjøremålet planlegges.
+    let ph = photos(b.photo_ids);
+    if (admin && b.winter_id && !ph.length) { const w = db.prepare('SELECT photo_ids FROM winter_items WHERE id = ?').get(Number(b.winter_id)); if (w) ph = photos(parsePhotos(w.photo_ids)); }
+    const r = db.prepare('INSERT INTO tasks (title, notes, date, week, estimate_hours, handbook_id, own, created_by, winter_id, photo_ids) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(f.title, f.notes, f.date, f.week, f.est, f.handbook, admin ? 0 : 1, ctx.user.id, admin && b.winter_id ? Number(b.winter_id) : null, JSON.stringify(ph));
     const id = Number(r.lastInsertRowid);
     setAssignees(id, assignees);
     if (admin && b.winter_id) db.prepare("UPDATE winter_items SET status = 'planlagt', task_id = ?, updated_at = datetime('now') WHERE id = ?").run(id, Number(b.winter_id));
@@ -291,7 +298,14 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     if (ctx.body.date) b.week = null;
     if (ctx.body.week) b.date = null;
     const f = taskFields(b);
-    db.prepare('UPDATE tasks SET title = ?, notes = ?, date = ?, week = ?, estimate_hours = ?, handbook_id = ? WHERE id = ?').run(f.title, f.notes, f.date, f.week, f.est, f.handbook, t.id);
+    db.prepare('UPDATE tasks SET title = ?, notes = ?, date = ?, week = ?, estimate_hours = ?, handbook_id = ?, photo_ids = ? WHERE id = ?')
+      .run(f.title, f.notes, f.date, f.week, f.est, f.handbook, JSON.stringify(ctx.body.photo_ids !== undefined ? photos(ctx.body.photo_ids) : t.photo_ids), t.id);
+    // Endrer admin bildene på en fast oppgave, gjelder det også kommende forekomster.
+    if (isAdmin(ctx.user) && t.series_id && ctx.body.photo_ids !== undefined) {
+      const ph = JSON.stringify(photos(ctx.body.photo_ids));
+      db.prepare('UPDATE task_series SET photo_ids = ? WHERE id = ?').run(ph, t.series_id);
+      db.prepare('UPDATE tasks SET photo_ids = ? WHERE series_id = ? AND date > ? AND done_at IS NULL').run(ph, t.series_id, t.date || today());
+    }
     if (isAdmin(ctx.user) && ctx.body.user_ids) setAssignees(t.id, ids(ctx.body.user_ids));
     return { task: getTask(t.id) };
   });
@@ -307,6 +321,16 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     } else db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
     if (t.winter_id) db.prepare("UPDATE winter_items SET status = 'godkjent', task_id = NULL WHERE id = ? AND status = 'planlagt'").run(t.winter_id);
     return { ok: true };
+  });
+
+  // Alle som ser oppgaven kan legge til et bilde (f.eks. hvordan det ser ut før/etter).
+  route('POST', '/api/tasks/:id/photos', async (ctx) => {
+    const t = getTask(ctx.params.id);
+    if (!t || !canSee(t, ctx.user)) throw new HttpError(404, 'not_found');
+    const add = photos(ctx.body.file_ids || (ctx.body.file_id ? [ctx.body.file_id] : []));
+    if (!add.length) throw bad('invalid_file');
+    db.prepare('UPDATE tasks SET photo_ids = ? WHERE id = ?').run(JSON.stringify([...new Set([...t.photo_ids, ...add])].slice(0, 30)), t.id);
+    return { task: getTask(t.id) };
   });
 
   // Ta en ledig oppgave, eller kryss av / fjern kryss.

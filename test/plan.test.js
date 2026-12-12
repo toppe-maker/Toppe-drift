@@ -135,3 +135,31 @@ test('vinterlista: forslag, godkjenning, planlegging, ferdig', async () => {
   w = (await jorn('GET', '/api/winter')).body.items.find((x) => x.id === r.body.id);
   assert.equal(w.status, 'ferdig');
 });
+
+test('oppgaver: bilder fra admin, fra den ansatte og på faste oppgaver', async () => {
+  const jorn = await client('jorn@x.no');
+  const kari = await client('kari@x.no');
+  const ola = await client('ola@x.no');
+  const K = uid('kari@x.no');
+  const up = async (c, n) => (await c('POST', '/api/files', new TextEncoder().encode('img' + n), { 'content-type': 'image/jpeg', 'x-filename': `b${n}.jpg` })).body.file.id;
+  const f1 = await up(jorn, 1), f2 = await up(jorn, 2);
+  const t = (await jorn('POST', '/api/tasks', { title: 'Beskjære hekken', date: '2027-05-11', user_ids: [K], photo_ids: [f1, 99999] })).body.task;
+  assert.deepEqual(t.photo_ids, [f1]);
+  // Kari legger til et bilde, Ola (ikke tildelt) kan ikke
+  const f3 = await up(kari, 3);
+  const after = (await kari('POST', `/api/tasks/${t.id}/photos`, { file_id: f3 })).body.task;
+  assert.deepEqual(after.photo_ids, [f1, f3]);
+  assert.equal((await ola('POST', `/api/tasks/${t.id}/photos`, { file_id: f3 })).status, 404);
+  // Admin bytter bilder
+  const ed = (await jorn('PATCH', `/api/tasks/${t.id}`, { photo_ids: [f2] })).body.task;
+  assert.deepEqual(ed.photo_ids, [f2]);
+  // Fast oppgave: bildet følger med alle forekomster
+  await jorn('POST', '/api/tasks', { title: 'Sjekke vanning', date: '2027-06-07', user_ids: [K], photo_ids: [f1], repeat: { weekdays: [1], every_weeks: 1 } });
+  const w = (await jorn('GET', '/api/plan/week?week=2027-W24')).body.tasks.find((x) => x.title === 'Sjekke vanning');
+  assert.deepEqual(w.photo_ids, [f1]);
+  // Vinterlista: bildet følger med når gjøremålet planlegges
+  const wi = await kari('POST', '/api/winter', { title: 'Male bod', photo_ids: [f3] });
+  await jorn('PATCH', `/api/winter/${wi.body.id}`, { status: 'godkjent' });
+  const planned = (await jorn('POST', '/api/tasks', { title: 'Male bod', week: '2027-W45', winter_id: wi.body.id })).body.task;
+  assert.deepEqual(planned.photo_ids, [f3]);
+});

@@ -64,6 +64,7 @@
     leaf: '<path d="M5 20C5 10 11 4.5 20 4.5 20 13.5 14.5 19 6 19.5"/><path d="M5 20c3-4.5 6-7.5 10-9.5"/>',
     shield: '<path d="M12 3 4 6v6c0 4.5 3.5 8 8 9 4.5-1 8-4.5 8-9V6z"/><path d="M12 9v6M9 12h6"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    image: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 8.5"/>',
   };
   function icon(name, cls) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -850,23 +851,24 @@
     return j.file;
   }
 
-  function photoInput(id, multiple = true) {
-    const ids = [];
+  // Bilder: knapp for å ta/velge bilder, miniatyrer med fjern-knapp. opts.initial = eksisterende fil-id-er, opts.camera = åpne kamera direkte.
+  function photoInput(id, multiple = true, opts = {}) {
+    const ids = (opts.initial || []).slice();
     const thumbs = h('div', { class: 'thumbs' });
     const status = h('span', { class: 'small muted' });
-    const input = h('input', { type: 'file', id, accept: 'image/*', capture: 'environment', class: 'visually-hidden', multiple: multiple ? true : null });
+    const input = h('input', { type: 'file', id, accept: 'image/*', capture: opts.camera === false ? null : 'environment', class: 'visually-hidden', multiple: multiple ? true : null });
     const btn = h('label', { for: id, class: 'btn secondary' }, t('add_photo'));
+    const draw = () => thumbs.replaceChildren(...ids.map((fid) => h('span', { class: 'thumbwrap' },
+      h('img', { src: `/api/files/${fid}`, alt: '', class: 'thumb' }),
+      h('button', { type: 'button', class: 'thumbdel', 'aria-label': t('remove'), onclick: () => { ids.splice(ids.indexOf(fid), 1); draw(); } }, '×'))));
     input.addEventListener('change', async () => {
       for (const f of input.files) {
         status.textContent = t('uploading');
-        try {
-          const up = await uploadFile(f);
-          ids.push(up.id);
-          thumbs.append(h('img', { src: `/api/files/${up.id}`, alt: '', class: 'thumb' }));
-        } catch (e) { toast(errText(e), true); }
+        try { const up = await uploadFile(f); ids.push(up.id); draw(); } catch (e) { toast(errText(e), true); }
       }
       status.textContent = ''; input.value = '';
     });
+    draw();
     return { el: h('div', { class: 'stack' }, h('div', { class: 'row' }, btn, status), input, thumbs), get: () => ids.slice() };
   }
 
@@ -1782,7 +1784,10 @@
     return h('li', { class: 'trow' + (done ? ' done' : '') }, h('div', { class: 'row nowrap' }, check,
       h('div', { class: 'grow' }, h('a', { href: `#/oppgave?id=${task.id}`, class: 'plain' }, h('strong', null, task.title)),
         task.handbook ? h('span', null, ' ', h('a', { href: task.handbook.kind === 'page' ? `#/handbok/side?id=${task.handbook.id}` : `#/handbok?id=${task.handbook.id}`, class: 'hblink', 'aria-label': t('handbook') }, icon('book'))) : null,
-        h('div', { class: 'small muted' }, meta)), take), timeBtns);
+        h('div', { class: 'small muted' }, meta)),
+      task.photo_ids && task.photo_ids.length ? h('a', { href: `#/oppgave?id=${task.id}`, class: 'tthumb', 'aria-label': t('photos') },
+        h('img', { src: `/api/files/${task.photo_ids[0]}`, alt: '' }), task.photo_ids.length > 1 ? h('span', null, `+${task.photo_ids.length - 1}`) : null) : null,
+      take), timeBtns);
   }
 
   // «Min dag» på Hjem
@@ -1882,10 +1887,11 @@
     const pages = hb.nodes.filter((n) => n.kind !== 'folder');
     const hbSel = h('select', { id: 'th' }, h('option', { value: '' }, '–'), pages.map((n) => h('option', { value: n.id }, n.title)));
     if (existing && existing.handbook_id) hbSel.value = existing.handbook_id;
+    const photo = photoInput('tp', true, { camera: false, initial: existing ? existing.photo_ids : (winter ? winter.photo_ids : []) });
     const repeat = h('select', { id: 'tr' }, h('option', { value: '' }, t('no_repeat')), h('option', { value: '1' }, t('every_week')), h('option', { value: '2' }, t('every_2_weeks')));
     const save = h('button', null, t('save'));
     save.addEventListener('click', busy(save, async () => {
-      const b = { title: title.value, notes: notes.value, estimate_hours: est.value, user_ids: [...picked], handbook_id: hbSel.value ? Number(hbSel.value) : null };
+      const b = { title: title.value, notes: notes.value, estimate_hours: est.value, user_ids: [...picked], handbook_id: hbSel.value ? Number(hbSel.value) : null, photo_ids: photo.get() };
       if (when.value === 'week') b.week = w.week; else b.date = when.value;
       if (existing) await api('PATCH', `/api/tasks/${existing.id}`, b);
       else {
@@ -1901,7 +1907,8 @@
         h('div', { class: 'grid2' }, field('tw', t('when'), when), field('te', t('estimate_hours'), est)),
         h('div', { class: 'field' }, h('label', null, t('who')), h('div', { class: 'small muted' }, t('who_hint')), people),
         !existing ? field('tr', t('repeat'), repeat) : null,
-        field('th', t('link_handbook'), hbSel), field('tn', t('note'), notes), save));
+        field('th', t('link_handbook'), hbSel), field('tn', t('task_description'), notes),
+        h('div', { class: 'field' }, h('label', null, t('photos')), h('div', { class: 'small muted' }, t('task_photos_hint')), photo.el), save));
   }
 
   // Oppgavedetaljer
@@ -1922,6 +1929,20 @@
       h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
         task.notes ? h('p', { class: 'hbpage' }, task.notes) : null,
         task.series_id ? h('p', { class: 'small muted' }, t('repeating_task')) : null),
+      h('section', { class: 'panel' }, h('h2', null, t('photos')),
+        task.photo_ids.length ? h('div', { class: 'gallery' }, task.photo_ids.map((fid) => h('a', { href: `/api/files/${fid}`, target: '_blank', rel: 'noopener', title: t('open_full') }, h('img', { src: `/api/files/${fid}`, alt: '' }))))
+          : h('p', { class: 'muted small' }, t('no_photos')),
+        (() => {
+          const inp = h('input', { type: 'file', id: 'taskph', accept: 'image/*', multiple: true, class: 'visually-hidden' });
+          const st = h('span', { class: 'small muted' });
+          inp.addEventListener('change', async () => {
+            const ids = [];
+            for (const f of inp.files) { st.textContent = t('uploading'); try { ids.push((await uploadFile(f)).id); } catch (e) { toast(errText(e), true); } }
+            st.textContent = '';
+            if (ids.length) { await api('POST', `/api/tasks/${task.id}/photos`, { file_ids: ids }); toast(t('saved')); render(); }
+          });
+          return h('div', { class: 'row' }, h('label', { for: 'taskph', class: 'btn secondary small' }, icon('image'), ' ', t('add_photo')), st, inp);
+        })()),
       h('div', { class: 'card' }, h('h2', null, t('time_logged')),
         h('p', { class: over ? 'notice error' : '' }, `${num(task.logged_hours)} t ${t('over')} ${task.logged_days} ${t('days_short')}`, task.estimate_hours ? ` · ${t('estimate')} ${num(task.estimate_hours)} t` : ''),
         task.time.length ? h('ul', { class: 'list' }, task.time.map((x) => h('li', { class: 'spread' }, h('span', null, `${fmtD(x.date)} · ${x.name}`), h('span', null, `${num(x.hours)} t`)))) : h('p', { class: 'muted small' }, t('no_entries')),
