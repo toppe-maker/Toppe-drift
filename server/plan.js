@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS winter_items (
   title TEXT NOT NULL,
   description TEXT,
   area_id INTEGER REFERENCES areas(id),
+  location_text TEXT,                                -- valgfritt sted når ingen avdeling passer
   size TEXT CHECK (size IN ('liten','middels','stor')),
   priority INTEGER NOT NULL DEFAULT 2,               -- 1 høy, 2 middels, 3 lav
   photo_ids TEXT,
@@ -401,8 +402,8 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     if (b.size && !['liten', 'middels', 'stor'].includes(b.size)) throw bad('invalid_size');
     const admin = isAdmin(ctx.user);
     const photos = (Array.isArray(b.photo_ids) ? b.photo_ids : []).map(Number).filter(fileExists);
-    const r = db.prepare(`INSERT INTO winter_items (title, description, area_id, size, priority, photo_ids, status, suggested_by, decided_by) VALUES (?,?,?,?,?,?,?,?,?)`)
-      .run(title, str(b.description, 2000), b.area_id ? Number(b.area_id) : null, b.size || null, [1, 2, 3].includes(Number(b.priority)) ? Number(b.priority) : 2,
+    const r = db.prepare(`INSERT INTO winter_items (title, description, area_id, location_text, size, priority, photo_ids, status, suggested_by, decided_by) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run(title, str(b.description, 2000), b.area_id ? Number(b.area_id) : null, b.area_id ? null : str(b.location_text, 120), b.size || null, [1, 2, 3].includes(Number(b.priority)) ? Number(b.priority) : 2,
         JSON.stringify(photos), admin ? 'godkjent' : 'forslag', ctx.user.id, admin ? ctx.user.id : null);
     return { id: Number(r.lastInsertRowid), status: admin ? 'godkjent' : 'forslag' };
   });
@@ -412,6 +413,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     const b = ctx.body;
     const status = b.status ?? w.status;
     if (!['forslag', 'godkjent', 'planlagt', 'ferdig', 'avvist'].includes(status)) throw bad('invalid_status');
+    if (b.location_text !== undefined) db.prepare('UPDATE winter_items SET location_text = ? WHERE id = ?').run(str(b.location_text, 120), w.id);
     db.prepare(`UPDATE winter_items SET title = ?, description = ?, area_id = ?, size = ?, priority = ?, status = ?, decided_by = ?, decided_note = ?, updated_at = datetime('now') WHERE id = ?`).run(
       str(b.title ?? w.title, 200), b.description === undefined ? w.description : str(b.description, 2000), b.area_id === undefined ? w.area_id : (b.area_id ? Number(b.area_id) : null),
       b.size === undefined ? w.size : (['liten', 'middels', 'stor'].includes(b.size) ? b.size : null), [1, 2, 3].includes(Number(b.priority)) ? Number(b.priority) : w.priority,

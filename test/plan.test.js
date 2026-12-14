@@ -163,3 +163,11 @@ test('oppgaver: bilder fra admin, fra den ansatte og på faste oppgaver', async 
   const planned = (await jorn('POST', '/api/tasks', { title: 'Male bod', week: '2027-W45', winter_id: wi.body.id })).body.task;
   assert.deepEqual(planned.photo_ids, [f3]);
 });
+
+test('vinterlista: valgfritt sted som fritekst', async () => {
+  const kari = await client('kari@x.no');
+  const r = await kari('POST', '/api/winter', { title: 'Rydde låven', location_text: 'Låven' });
+  const it = (await kari('GET', '/api/winter')).body.items.find((x) => x.id === r.body.id);
+  assert.equal(it.location_text, 'Låven');
+  assert.equal(it.area_id, null);
+});

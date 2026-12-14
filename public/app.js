@@ -2033,7 +2033,7 @@
       }
       return h('li', null, h('div', { class: 'spread' }, h('strong', null, x.title), h('span', { class: 'badge ' + ({ forslag: 'warn', godkjent: '', planlagt: '', ferdig: 'ok', avvist: 'bad' }[x.status]) }, t('ws_' + x.status))),
         x.description ? h('div', { class: 'small' }, x.description) : null,
-        h('div', { class: 'small muted' }, [x.area_name, sizeL(x.size), x.status !== 'forslag' ? prioL(x.priority) : null, x.suggested_by_name ? `${t('suggested_by')} ${x.suggested_by_name}` : null,
+        h('div', { class: 'small muted' }, [x.area_name || x.location_text, sizeL(x.size), x.status !== 'forslag' ? prioL(x.priority) : null, x.suggested_by_name ? `${t('suggested_by')} ${x.suggested_by_name}` : null,
           x.task_id ? (x.task_date ? fmtD(x.task_date) : `${t('week')} ${wkNum(x.task_week)}`) : null].filter(Boolean).join(' · ')),
         x.photo_ids.length ? answerText({ type: 'photo' }, x.photo_ids) : null,
         x.task_id ? h('a', { href: `#/oppgave?id=${x.task_id}`, class: 'small' }, t('open_task')) : null,
@@ -2043,20 +2043,26 @@
     // Foreslå
     const title = h('input', { id: 'wt' });
     const desc = h('textarea', { id: 'wd', rows: 2 });
+    // Sted: avdeling fra lista, eller «Annet sted» med fritekst
     const area = areaSelect('wa');
+    area.append(h('option', { value: 'other' }, t('other_place')));
+    const place = h('input', { id: 'wl', placeholder: t('other_place_ph'), 'aria-label': t('other_place') });
+    const placeWrap = h('div', { class: 'field hidden' }, place);
+    area.addEventListener('change', () => { placeWrap.classList.toggle('hidden', area.value !== 'other'); if (area.value === 'other') place.focus(); });
     let size = null; const sizeC = choiceButtons('ws', ['liten', 'middels', 'stor'].map((s) => [s, sizeL(s)]), (v) => { size = v; });
     const photo = photoInput('wp');
     const send = h('button', null, admin ? t('add_to_list') : t('send_suggestion'));
     send.addEventListener('click', busy(send, async () => {
       if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
-      await api('POST', '/api/winter', { title: title.value, description: desc.value, area_id: area.value ? Number(area.value) : null, size, photo_ids: photo.get() });
+      const other = area.value === 'other';
+      await api('POST', '/api/winter', { title: title.value, description: desc.value, area_id: area.value && !other ? Number(area.value) : null, location_text: other ? place.value : null, size, photo_ids: photo.get() });
       toast(admin ? t('saved') : t('suggestion_sent')); render();
     }));
     return layout('#/plan', backLink('#/plan', t('work_plan')), h('h1', null, t('winter_list')),
       h('p', { class: 'small muted' }, t('winter_hint')),
       ...groups.map(([st, head]) => { const list = items.filter((x) => x.status === st); return list.length ? h('div', { class: 'card' }, h('h2', null, head, ` (${list.length})`), h('ul', { class: 'list' }, list.map(item))) : null; }),
       h('div', { class: 'card' }, h('h2', null, admin ? t('add_to_list') : t('suggest_task')), field('wt', t('what_needs_doing'), title), field('wd', t('description'), desc),
-        field('wa', t('where'), area), h('div', { class: 'field' }, h('label', null, t('how_big')), sizeC.el), h('div', { class: 'field' }, h('label', null, t('add_photo')), photo.el), send),
+        field('wa', t('where'), area), placeWrap, h('div', { class: 'field' }, h('label', null, t('how_big')), sizeC.el), h('div', { class: 'field' }, h('label', null, t('add_photo')), photo.el), send),
       admin && items.some((x) => x.status === 'avvist') ? h('details', { class: 'card' }, h('summary', null, `${t('ws_avvist')} (${items.filter((x) => x.status === 'avvist').length})`), h('ul', { class: 'list' }, items.filter((x) => x.status === 'avvist').map(item))) : null);
   }
 

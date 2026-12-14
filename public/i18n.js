@@ -317,3 +317,7 @@ Object.assign(window.I18N.en, {
   photos: 'Photos', task_description: 'Description', no_photos: 'No photos yet.',
   task_photos_hint: 'E.g. where it is, how it should look, or a sketch. Shown when the task is opened.',
 });
+
+// Vinterlista: valgfritt sted
+Object.assign(window.I18N.no, { other_place: 'Annet sted …', other_place_ph: 'Skriv hvor, f.eks. låven eller veien opp til kafeen' });
+Object.assign(window.I18N.en, { other_place: 'Other place …', other_place_ph: 'Write where, e.g. the barn or the road up to the café' });

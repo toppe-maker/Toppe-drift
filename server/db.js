@@ -184,6 +184,9 @@ function migrate(db) {
     const c = db.prepare(`PRAGMA table_info(${tbl})`).all().map((x) => x.name);
     if (c.length && !c.includes('photo_ids')) db.exec(`ALTER TABLE ${tbl} ADD COLUMN photo_ids TEXT`);
   }
+  // Vinterlista: valgfritt sted
+  const wcols = db.prepare('PRAGMA table_info(winter_items)').all().map((c) => c.name);
+  if (wcols.length && !wcols.includes('location_text')) db.exec('ALTER TABLE winter_items ADD COLUMN location_text TEXT');
   // Håndbok: tittel på engelsk og språk per element
   const hcols = db.prepare('PRAGMA table_info(handbook_nodes)').all().map((c) => c.name);
   if (hcols.length && !hcols.includes('title_en')) db.exec('ALTER TABLE handbook_nodes ADD COLUMN title_en TEXT');
