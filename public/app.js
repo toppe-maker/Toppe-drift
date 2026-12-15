@@ -131,6 +131,7 @@
   const addDays = (ds, n) => { const d = parse(ds); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const monday = (ds) => { const d = parse(ds); const w = (d.getDay() + 6) % 7; return addDays(ds, -w); };
   const isoWeek = (ds) => { const d = parse(ds); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); };
+  const HU = () => (S.lang === 'en' ? 'h' : 't'); // timer/hours
   const isMgr = () => S.user && (S.user.role === 'admin' || S.user.role === 'leder');
   const isAdmin = () => S.user && S.user.role === 'admin';
   const hasBaergen = () => S.user && (S.user.companies.includes('baergen') || isMgr());
@@ -243,7 +244,7 @@
     if (open.entry) {
       const job = S.meta.jobs.find((j) => j.id === open.entry.job_id);
       const elapsed = h('div', { class: 'big' });
-      const tick = () => { const m = Math.max(0, Math.round(hoursBetween(open.entry.start, localNow()) * 60)); elapsed.textContent = `${Math.floor(m / 60)} t ${pad(m % 60)} min`; };
+      const tick = () => { const m = Math.max(0, Math.round(hoursBetween(open.entry.start, localNow()) * 60)); elapsed.textContent = `${Math.floor(m / 60)} ${HU()} ${pad(m % 60)} min`; };
       tick(); const iv = setInterval(() => (document.body.contains(elapsed) ? tick() : clearInterval(iv)), 30000);
       const btn = h('button', { class: 'huge out' }, t('clock_out'));
       btn.addEventListener('click', busy(btn, async () => {
@@ -283,7 +284,7 @@
     const shiftBig = mine && !mine.off ? h('div', { class: 'ticket-shift' }, mine.start, h('span', { class: 'ticket-dash' }, '–'), mine.end)
       : h('div', { class: 'ticket-shift none' }, mine && mine.absence ? t('abs_' + mine.absence) : t('no_shift_today'));
     const ticket = h('section', { class: 'ticket' },
-      h('div', { class: 'ticket-head' }, h('span', { class: 'ticket-date' }, longDate), h('a', { href: '#/timer', class: 'ticket-hours' }, `${num(today)} t ${t('today_l')} · ${num(wk)} t ${t('this_week_l')}`)),
+      h('div', { class: 'ticket-head' }, h('span', { class: 'ticket-date' }, longDate), h('a', { href: '#/timer', class: 'ticket-hours' }, `${num(today)} ${HU()} ${t('today_l')} · ${num(wk)} ${HU()} ${t('this_week_l')}`)),
       h('div', { class: 'ticket-label' }, t('your_shift')), shiftBig,
       others.length ? h('p', { class: 'ticket-others' }, `${t('working_today')}: ${others.map((w) => w.name.split(' ')[0]).join(', ')}`) : null,
       clockCard);
@@ -2002,14 +2003,14 @@
       opts.showDate && task.date ? `${dayNames()[(parse(task.date).getDay() + 6) % 7]} ${shortD(task.date)}` : null,
       opts.showDate && task.week && !task.date ? t('whole_week') : null,
       task.assignees.length ? task.assignees.map((a) => a.name.split(' ')[0]).join(', ') : t('free_task'),
-      task.estimate_hours ? `${t('estimate')} ${num(task.estimate_hours)} t` : null,
-      task.logged_hours ? `${t('logged')} ${num(task.logged_hours)} t${task.logged_days > 1 ? ` / ${task.logged_days} ${t('days_short')}` : ''}` : null,
+      task.estimate_hours ? `${t('estimate')} ${num(task.estimate_hours)} ${HU()}` : null,
+      task.logged_hours ? `${t('logged')} ${num(task.logged_hours)} ${HU()}${task.logged_days > 1 ? ` / ${task.logged_days} ${t('days_short')}` : ''}` : null,
     ].filter(Boolean).join(' · ');
     const timeBtns = (mine || free) && !done && opts.time ? h('div', { class: 'row timebtns' }, [1, 2, 4].map((hrs) => {
-      const b = h('button', { type: 'button', class: 'chip' }, `+${hrs} t`);
-      b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: hrs }); toast(`+${hrs} t · ${task.title}`); render(); }));
+      const b = h('button', { type: 'button', class: 'chip' }, `+${hrs} ${HU()}`);
+      b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: hrs }); toast(`+${hrs} ${HU()} · ${task.title}`); render(); }));
       return b;
-    }), opts.fullDay ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('whole_day')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: opts.fullDay }); toast(`+${num(opts.fullDay)} t · ${task.title}`); render(); })); return b; })() : null) : null;
+    }), opts.fullDay ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('whole_day')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/time`, { hours: opts.fullDay }); toast(`+${num(opts.fullDay)} ${HU()} · ${task.title}`); render(); })); return b; })() : null) : null;
     const take = free && !done && !isMgr() ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('take_task')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/take`); render(); })); return b; })() : null;
     return h('li', { class: 'trow' + (done ? ' done' : '') }, h('div', { class: 'row nowrap' }, check,
       h('div', { class: 'grow' }, h('a', { href: `#/oppgave?id=${task.id}`, class: 'plain' }, h('strong', null, task.title)),
@@ -2174,8 +2175,8 @@
           return h('div', { class: 'row' }, h('label', { for: 'taskph', class: 'btn secondary small' }, icon('image'), ' ', t('add_photo')), st, inp);
         })()),
       h('div', { class: 'card' }, h('h2', null, t('time_logged')),
-        h('p', { class: over ? 'notice error' : '' }, `${num(task.logged_hours)} t ${t('over')} ${task.logged_days} ${t('days_short')}`, task.estimate_hours ? ` · ${t('estimate')} ${num(task.estimate_hours)} t` : ''),
-        task.time.length ? h('ul', { class: 'list' }, task.time.map((x) => h('li', { class: 'spread' }, h('span', null, `${fmtD(x.date)} · ${x.name}`), h('span', null, `${num(x.hours)} t`)))) : h('p', { class: 'muted small' }, t('no_entries')),
+        h('p', { class: over ? 'notice error' : '' }, `${num(task.logged_hours)} ${HU()} ${t('over')} ${task.logged_days} ${t('days_short')}`, task.estimate_hours ? ` · ${t('estimate')} ${num(task.estimate_hours)} ${HU()}` : ''),
+        task.time.length ? h('ul', { class: 'list' }, task.time.map((x) => h('li', { class: 'spread' }, h('span', null, `${fmtD(x.date)} · ${x.name}`), h('span', null, `${num(x.hours)} ${HU()}`)))) : h('p', { class: 'muted small' }, t('no_entries')),
         (() => { const b = h('button', { class: 'ghost small' }, t('undo_last_time')); b.addEventListener('click', busy(b, async () => { await api('DELETE', `/api/tasks/${task.id}/time`); render(); })); return b; })()),
       h('div', { class: 'row' }, admin ? h('a', { href: `#/plan/ny?id=${task.id}&week=${wk}`, class: 'btn secondary' }, t('edit')) : null, del));
   }
@@ -2229,7 +2230,7 @@
       const del = h('button', { class: 'ghost small' }, t('remove'));
       del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/tasks/${x.id}`); render(); }));
       return h('li', null, h('a', { href: `#/oppgave?id=${x.id}`, class: 'plain' }, h('strong', null, x.title)),
-        h('div', { class: 'small muted' }, [x.date ? fmtD(x.date) : `${t('week')} ${wkNum(x.week)}`, x.assignees.map((a) => a.name.split(' ')[0]).join(', ') || t('free_task'), x.logged_hours ? `${num(x.logged_hours)} t` : null].filter(Boolean).join(' · ')),
+        h('div', { class: 'small muted' }, [x.date ? fmtD(x.date) : `${t('week')} ${wkNum(x.week)}`, x.assignees.map((a) => a.name.split(' ')[0]).join(', ') || t('free_task'), x.logged_hours ? `${num(x.logged_hours)} ${HU()}` : null].filter(Boolean).join(' · ')),
         h('div', { class: 'row' }, mv, wi, del));
     };
     return layout('#/plan', backLink('#/plan', t('work_plan')), h('h1', null, t('overdue')),
