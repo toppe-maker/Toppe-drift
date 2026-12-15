@@ -37,6 +37,16 @@ def num(s):
     return float(s.replace(' ', '').replace('.', '').replace(',', '.'))
 
 
+# Antall og enhet. Vanlige varer: «1 500 STK». Frø: «1,000 250» / «1,000 5K» / «1,000 2.5K»
+# (antall pakker med tre desimaler, og pakningsstørrelse i frø som enhet).
+QTY_UNIT = r'(\d[\d ]*,\d{3}(?=\s)|\d[\d ]*(?=\s+[A-ZÆØÅ]))\s+([A-ZÆØÅ0-9][A-ZÆØÅ0-9.]*)'
+
+
+def unit(s):
+    # «1 250» i appen ville blitt lest som 1250, så pakningsstørrelser skrives «pk à 250».
+    return f'pk à {s}' if s[0].isdigit() else s.lower()
+
+
 def customer(txt):
     if 'BÆRGEN AS' in txt:
         return 'Bærgen'
@@ -52,10 +62,10 @@ def parse(pdf):
         kind, order = 'ordrebekreftelse', m.group(1)
         lines, notes = [], []
         for ln in txt.splitlines():
-            r = re.match(r'^\s*(\d{5,9})\s+(.+?)\s{2,}(\d{2}-\d{2}-\d{2})\s+(\d[\d ]*)\s+([A-ZÆØÅ][A-ZÆØÅ0-9]*)\b', ln)
+            r = re.match(r'^\s*(\d{5,9})\s+(.+?)\s{2,}(\d{2}-\d{2}-\d{2})\s+' + QTY_UNIT + r'(?=\s|$)', ln)
             if r:
                 lines.append({'item_no': r.group(1), 'name': re.sub(r'\s{2,}', ' ', r.group(2)).strip().title(),
-                              'date': ddmmyy(r.group(3)), 'qty': num(r.group(4)), 'unit': r.group(5).lower()})
+                              'date': ddmmyy(r.group(3)), 'qty': num(r.group(4)), 'unit': unit(r.group(5))})
             elif re.search(r'kan ikke leveres|utgår|restordre', ln, re.I):
                 notes.append(re.sub(r'\s+', ' ', ln).strip())
         return {'kind': kind, 'order_no': order, 'customer': customer(txt), 'lines': lines, 'notes': notes, 'doc_no': order}
@@ -66,10 +76,11 @@ def parse(pdf):
         order = om.group(1) if om else slip
         lines = []
         for ln in txt.splitlines():
-            r = re.match(r'^\s*(\d{4,9})\s+(.+?)\s{2,}(\d[\d ]*)\s+([A-ZÆØÅ][A-ZÆØÅ0-9]*)\s+(\d{2}-\d{2}-\d{2})', ln)
+            # Lange frønavn kan gå helt inn i antallet («… ) UB.1,000   250»).
+            r = re.match(r'^\s*(\d{4,9})\s+(.+?)(?:\s{2,}|(?=\d+,\d{3}\s))' + QTY_UNIT + r'\s+(\d{2}-\d{2}-\d{2})', ln)
             if r:
                 lines.append({'item_no': r.group(1), 'name': re.sub(r'\s{2,}', ' ', r.group(2)).strip().title(),
-                              'date': ddmmyy(r.group(5)), 'qty': num(r.group(3)), 'unit': r.group(4).lower()})
+                              'date': ddmmyy(r.group(5)), 'qty': num(r.group(3)), 'unit': unit(r.group(4))})
         return {'kind': 'pakkseddel', 'order_no': order, 'customer': customer(txt), 'lines': lines, 'notes': [], 'doc_no': slip}
     return None
 
