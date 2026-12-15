@@ -337,8 +337,8 @@ h3.todayh { color: var(--leaf-deep); }
 
 /* ---------- Ordre og pakking ---------- */
 .ol-lines { display: grid; gap: 8px; margin-bottom: 10px; }
-.ol-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 84px 44px; gap: 8px; align-items: center; }
-.ol-row:has(input.hidden) { grid-template-columns: minmax(0, 1fr) 84px 44px; }
+.ol-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 44px; gap: 8px; align-items: center; }
+.ol-free { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 8px; }
 .ol-qty { text-align: center; font-variant-numeric: tabular-nums; }
 .pk-row { display: grid; grid-template-columns: 1fr 96px 52px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .pk-row:last-child { border-bottom: none; }
@@ -354,6 +354,7 @@ h3.todayh { color: var(--leaf-deep); }
 .pre-wrap { white-space: pre-wrap; background: var(--glass); padding: 10px; border-radius: 10px; font: inherit; }
 button.big { width: 100%; min-height: 56px; font-size: 1.08rem; }
 @media (max-width: 520px) {
-  .ol-row, .ol-row:has(input.hidden) { grid-template-columns: minmax(0, 1fr) 72px 40px; }
-  .ol-row > input:not(.ol-qty):not(.hidden) { grid-column: 1 / -1; grid-row: 2; }
+  .ol-row { grid-template-columns: minmax(0, 1fr) 72px 40px; }
+  .ol-free { grid-template-columns: minmax(0, 1fr) 90px; }
 }
+

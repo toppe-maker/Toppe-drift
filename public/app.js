@@ -1674,12 +1674,14 @@
       const sel = h('select', { 'aria-label': t('ol_product') }, h('option', { value: '' }, t('free_text')), active.map((p) => h('option', { value: p.id }, p.name + (p.unit ? ` (${p.unit})` : ''))));
       sel.value = l.product_id ? String(l.product_id) : '';
       const txt = h('input', { value: l.product_id ? '' : (l.text || ''), placeholder: t('other_product_ph'), 'aria-label': t('other_product_ph') });
+      const un = h('input', { value: l.product_id ? '' : (l.unit || ''), placeholder: t('unit_ph'), 'aria-label': t('unit'), class: 'ol-unit' });
+      const free = h('div', { class: 'ol-free' }, txt, un);
       const q = h('input', { value: l.qty ?? l.qty_ordered ?? '', inputmode: 'decimal', class: 'ol-qty', placeholder: t('qty'), 'aria-label': t('qty') });
       const rm = h('button', { class: 'ghost', type: 'button', 'aria-label': t('remove') }, '✕');
-      const sync = () => txt.classList.toggle('hidden', !!sel.value);
-      sel.addEventListener('change', sync); sync();
-      const row = h('div', { class: 'ol-row' }, sel, txt, q, rm);
-      row._get = () => ({ product_id: sel.value ? Number(sel.value) : null, text: sel.value ? null : txt.value.trim(), qty: q.value.trim() === '' ? null : Number(q.value.replace(',', '.')) });
+      const sync = () => { free.classList.toggle('hidden', !!sel.value); if (!sel.value && !l.text) txt.focus(); };
+      sel.addEventListener('change', sync); free.classList.toggle('hidden', !!sel.value);
+      const row = h('div', { class: 'ol-row' }, sel, q, rm, free);
+      row._get = () => ({ product_id: sel.value ? Number(sel.value) : null, text: sel.value ? null : txt.value.trim(), unit: sel.value ? null : un.value.trim() || null, qty: q.value.trim() === '' ? null : Number(q.value.replace(',', '.')) });
       rm.addEventListener('click', () => row.remove());
       box.append(row);
       return row;
@@ -1703,7 +1705,7 @@
     const byDate = {};
     for (const o of open.orders) (byDate[o.delivery_date] = byDate[o.delivery_date] || []).push(o);
     return layout(isMgr() ? '#/admin' : '#/reg', backLink('#/reg', t('reg_title')), h('h1', null, t('packing')),
-      isMgr() ? h('div', { class: 'row wrap' }, h('a', { href: '#/ordre/ny', class: 'btn' }, '+ ', t('new_order')), h('a', { href: '#/admin/kunder', class: 'btn secondary' }, t('customers')), h('a', { href: '#/admin/varer', class: 'btn secondary' }, t('sale_products'))) : null,
+      h('div', { class: 'row wrap' }, h('a', { href: '#/ordre/ny', class: 'btn' }, '+ ', t('new_order')), isAdmin() ? h('a', { href: '#/admin/kunder', class: 'btn secondary' }, t('customers')) : null, isAdmin() ? h('a', { href: '#/admin/varer', class: 'btn secondary' }, t('sale_products')) : null),
       Object.keys(byDate).length ? Object.entries(byDate).map(([d, os]) => h('div', { class: 'card' }, h('h2', null, `${t('to_pack')} – ${fmtD(d)}`), h('ul', { class: 'list' }, os.map(row))))
         : h('div', { class: 'card' }, h('p', { class: 'muted' }, t('nothing_to_pack'))),
       h('div', { class: 'card' }, h('h2', null, t('recent_packed')), done.orders.length ? h('ul', { class: 'list' }, done.orders.slice(0, 25).map(row)) : h('p', { class: 'muted' }, t('no_entries'))));
@@ -1743,7 +1745,7 @@
       done.addEventListener('click', busy(done, async () => {
         const lines = inputs.map(({ l, q }) => ({ id: l.id, qty_packed: q.value.trim() === '' ? null : Number(q.value.replace(',', '.')) }));
         if (lines.some((x) => x.qty_packed == null || Number.isNaN(x.qty_packed))) { toast(t('fill_all_packed'), true); return; }
-        const ex = extra.get().map((x) => ({ product_id: x.product_id, text: x.text, qty_packed: x.qty }));
+        const ex = extra.get().map((x) => ({ product_id: x.product_id, text: x.text, unit: x.unit, qty_packed: x.qty }));
         if (ex.some((x) => !(x.qty_packed > 0))) { toast(t('extra_need_qty'), true); return; }
         await api('POST', `/api/orders/${o.id}/pack`, { lines, extra: ex, pack_note: note.value });
         toast(t('saved')); render();
@@ -1788,7 +1790,7 @@
     const [{ customers }, products, existing] = await Promise.all([api('GET', '/api/customers'), loadSaleProducts(), id ? api('GET', `/api/orders/${id}`) : null]);
     const o = existing ? existing.order : null;
     const act = customers.filter((c) => c.active || (o && c.id === o.customer_id));
-    if (!act.length) return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('new_order')), h('div', { class: 'card' }, h('p', null, t('no_customers_yet')), h('a', { href: '#/admin/kunder', class: 'btn' }, t('customers'))));
+    if (!act.length) return layout('#/reg', backLink('#/pakking', t('packing')), h('h1', null, t('new_order')), h('div', { class: 'card' }, h('p', null, t('no_customers_yet')), isAdmin() ? h('a', { href: '#/admin/kunder', class: 'btn' }, t('customers')) : null));
     const cust = h('select', { id: 'oe_c', disabled: !!o }, act.map((c) => h('option', { value: c.id }, c.name)));
     if (o) cust.value = String(o.customer_id);
     const date = h('input', { id: 'oe_d', type: 'date', value: o ? o.delivery_date : nextWeekday(2) });
@@ -1820,7 +1822,7 @@
       else r = await api('POST', '/api/orders', { customer_id: Number(cust.value), delivery_date: date.value, note: note.value, lines, source, source_text: sourceText || null });
       toast(t('saved')); go(`#/ordre?id=${r.order.id}`);
     }));
-    return layout('#/admin', backLink(o ? `#/ordre?id=${o.id}` : '#/pakking', o ? o.customer_name : t('packing')), h('h1', null, o ? t('edit_order') : t('new_order')),
+    return layout(isMgr() ? '#/admin' : '#/reg', backLink(o ? `#/ordre?id=${o.id}` : '#/pakking', o ? o.customer_name : t('packing')), h('h1', null, o ? t('edit_order') : t('new_order')),
       h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('oe_c', t('customer'), cust), field('oe_d', t('delivery_date'), date)), field('oe_n', t('note_to_packers'), note)),
       o ? null : h('div', { class: 'card' }, h('h2', null, t('fill_from')), h('div', { class: 'row' }, standingBtn), field('oe_p', t('paste_order'), paste, t('paste_hint')), parseBtn),
       h('div', { class: 'card' }, h('h2', null, t('order_lines')), ed.el), save);

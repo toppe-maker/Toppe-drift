@@ -82,11 +82,16 @@ test('ordre: kunde, fast bestilling, pakking, pakkseddel og sending', async () =
   const cust = (await jorn('GET', '/api/customers')).body.customers.find((c) => c.name === 'Måkestad AS');
   assert.equal((await jorn('PATCH', `/api/customers/${cust.id}`, { emails: 'ikke-epost' })).body.error, 'invalid_email');
   await jorn('PATCH', `/api/customers/${cust.id}`, { emails: 'innkjop@makestad.test, john@makestad.test', standing: [{ product_id: P['101'], qty: 20 }, { product_id: P['102'], qty: 6 }] });
-  assert.equal((await kari('GET', '/api/customers')).status, 403);
+  assert.equal((await kari('PATCH', `/api/customers/${cust.id}`, { name: 'x' })).status, 403);
+  // Ansatte kan lage ordre selv, også med fritekstvarer og enhet
+  const own = (await kari('POST', '/api/orders', { customer_id: cust.id, delivery_date: '2026-12-16', lines: [{ text: 'Gressløk', unit: 'bunt', qty: 3 }] })).body.order;
+  assert.deepEqual(own.lines.map((l) => [l.name, l.unit, l.qty_ordered]), [['Gressløk', 'bunt', 3]]);
+  assert.equal((await kari('PATCH', `/api/orders/${own.id}`, { status: 'kansellert' })).status, 403);
+  await jorn('PATCH', `/api/orders/${own.id}`, { status: 'kansellert' });
   // Ordre fra innlimt SMS
   const parsed = (await jorn('POST', '/api/orders/parse', { text: '20 lollo rosso\n6 pak choy\n2 kasser dill' })).body.lines;
   const o = (await jorn('POST', '/api/orders', { customer_id: cust.id, delivery_date: '2026-12-15', source: 'sms', lines: parsed })).body.order;
-  assert.match(o.number, /^T\d{4}-0001$/);
+  assert.match(o.number, /^T\d{4}-0002$/);
   assert.deepEqual(o.lines.map((l) => [l.name, l.qty_ordered]), [['Lollo Rosso', 20], ['Pak choy', 6], ['dill', 2]]);
   // Ansatt ser og pakker
   const open = (await kari('GET', '/api/orders?status=open')).body.orders;
@@ -109,7 +114,7 @@ test('ordre: kunde, fast bestilling, pakking, pakkseddel og sending', async () =
   assert.equal(r.body.order.status, 'sendt');
   assert.deepEqual(mails[0].rcpt, ['innkjop@makestad.test', 'john@makestad.test']);
   const body = Buffer.from(mails[0].body.split('Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString();
-  assert.match(body, /Pakkseddel T\d{4}-0001/);
+  assert.match(body, /Pakkseddel T\d{4}-0002/);
   assert.match(body, /Lollo Rosso: bestilt 20, levert 18 kasse/);
   assert.match(body, /Gressløk \(ekstra\): levert 1 bunt/);
   assert.match(body, /Kommentar: 2 kasser lollo for lite/);

@@ -91,7 +91,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, keyF
 
   // ---------- Kunder og produkter ----------
   const custOut = (c) => ({ ...c, emails: emailsOf(c.emails), standing: JSON.parse(c.standing_json || '[]') });
-  route('GET', '/api/customers', async () => ({ customers: db.prepare('SELECT * FROM customers ORDER BY active DESC, name').all().map(custOut) }), { manager: true });
+  route('GET', '/api/customers', async () => ({ customers: db.prepare('SELECT * FROM customers ORDER BY active DESC, name').all().map(custOut) }));
   const custFields = (b, c = {}) => {
     const name = str(b.name ?? c.name, 200);
     if (!name) throw bad('invalid_name');
@@ -207,7 +207,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, keyF
   });
   route('POST', '/api/orders/parse', async (ctx) => ({
     lines: parseOrderText(ctx.body.text || '', db.prepare('SELECT * FROM sale_products WHERE active = 1').all()),
-  }), { manager: true });
+  }));
 
   const createOrder = (b, user, source) => {
     const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(b.customer_id));
@@ -227,7 +227,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, keyF
       db.exec('COMMIT');
       return { order: out(getOrder(id)) };
     } catch (e) { db.exec('ROLLBACK'); throw e; }
-  }, { manager: true });
+  }); // alle kan registrere en ordre (f.eks. når kunden ringer eller henter selv)
   route('PATCH', '/api/orders/:id', async (ctx) => {
     const o = getOrder(ctx.params.id);
     if (!o) throw new HttpError(404, 'not_found');
