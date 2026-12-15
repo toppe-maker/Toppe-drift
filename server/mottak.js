@@ -327,7 +327,8 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     const name = str(ctx.body.name, 100);
     if (!name) throw bad('invalid_name');
     const token = 'tdk_' + crypto.randomBytes(24).toString('hex');
-    db.prepare('INSERT INTO api_keys (name, prefix, token_hash, created_by) VALUES (?,?,?,?)').run(name, token.slice(0, 10), hashToken(token), ctx.user.id);
+    const scope = ['deliveries', 'orders'].includes(ctx.body.scope) ? ctx.body.scope : 'deliveries';
+    db.prepare('INSERT INTO api_keys (name, prefix, token_hash, scope, created_by) VALUES (?,?,?,?,?)').run(name, token.slice(0, 10), hashToken(token), scope, ctx.user.id);
     audit(ctx.user, 'api_keys', null, 'create', null, { name });
     return { token }; // vises bare denne ene gangen
   }, { admin: true });
@@ -338,14 +339,15 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
   }, { admin: true });
 
   // ---------- Integrasjon (planlagt jobb) ----------
-  const keyFromHeader = (ctx) => {
+  const keyFromHeaderScope = (ctx, scope) => {
     const m = /^Bearer\s+(tdk_[a-f0-9]{48})$/.exec(String(ctx.headers.authorization || ''));
     if (!m) throw new HttpError(401, 'not_logged_in');
     const k = db.prepare('SELECT * FROM api_keys WHERE token_hash = ? AND revoked = 0').get(hashToken(m[1]));
-    if (!k || k.scope !== 'deliveries') throw new HttpError(401, 'not_logged_in');
+    if (!k || k.scope !== scope) throw new HttpError(401, 'not_logged_in');
     db.prepare("UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?").run(k.id);
     return k;
   };
+  const keyFromHeader = (ctx) => keyFromHeaderScope(ctx, 'deliveries');
 
   // Brettstørrelser per varenummer (fra plantebestillingen). Nøkkel eller admin.
   route('POST', '/api/integration/tray-sizes', async (ctx) => {
@@ -412,6 +414,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     audit({ id: null }, 'deliveries', null, 'integration', null, { key: key.name, count: result.length });
     return { result };
   }, { auth: false });
+  return { keyFromHeaderScope };
 }
 
 module.exports = { SCHEMA3, seed3, register, isoWeek, weekMonday, MOTTAK_TEMPLATE };

@@ -685,7 +685,8 @@ function createApp(db, opts = {}) {
   // ----- Fase 2 -----
   const f2 = require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
-  require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
+  const { keyFromHeaderScope } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
+  require('./ordre').register({ route, db, bad, HttpError, isManager, audit, today, f2, keyFromHeaderScope });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });
   const { isoWeek, weekMonday } = require('./mottak');
   require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday });
@@ -735,7 +736,7 @@ function createApp(db, opts = {}) {
       return fs.createReadStream(result.__stream).pipe(res);
     }
     if (result && result.__raw !== undefined) {
-      res.writeHead(200, { 'Content-Type': result.__type, 'Content-Disposition': `attachment; filename="${result.__file}"`, 'Cache-Control': 'no-store', ...headers });
+      res.writeHead(200, { 'Content-Type': result.__type, ...(result.__file ? { 'Content-Disposition': `attachment; filename="${result.__file}"` } : {}), 'Cache-Control': 'no-store', ...(result.__csp ? { 'Content-Security-Policy': result.__csp } : {}), ...headers });
       return res.end(result.__raw);
     }
     return send(res, 200, result, headers);

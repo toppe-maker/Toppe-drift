@@ -545,6 +545,9 @@
         ['#/admin/innsendinger?kind=avvik', t('deviation'), badge(c.open_avvik, 'bad')],
         ['#/admin/innsendinger?kind=sjekkliste&f=1', t('checklists'), badge(c.flagged, 'bad')],
         ['#/mottak', t('goods_receipt'), badge(c.mottak_avvik, 'bad')],
+        ['#/pakking', t('orders_packing')],
+        isAdmin() ? ['#/admin/kunder', t('customers')] : null,
+        isAdmin() ? ['#/admin/varer', t('sale_products')] : null,
         ['#/admin/opplaering', t('training_overview')],
         isAdmin() ? ['#/admin/skjema', t('forms_admin')] : null,
         isAdmin() ? ['#/admin/plantevern', t('products_admin')] : null,
@@ -958,13 +961,15 @@
 
   // ----- Registrer-meny -----
   async function viewReg() {
-    const [counts, dl] = await Promise.all([isMgr() ? api('GET', '/api/admin/counts').catch(() => ({})) : {}, api('GET', '/api/deliveries?status=open').catch(() => null)]);
+    const [counts, dl, ol] = await Promise.all([isMgr() ? api('GET', '/api/admin/counts').catch(() => ({})) : {}, api('GET', '/api/deliveries?status=open').catch(() => null), api('GET', '/api/orders?status=open').catch(() => null)]);
     const dueNow = dl ? dl.deliveries.filter((d) => !d.week || d.week <= dl.week).length : 0;
+    const toPack = ol ? ol.orders.filter((o) => o.delivery_date <= addDays(todayStr(), 1)).length : 0;
     return layout('#/reg', h('h1', null, t('reg_title')),
       listGroup(t('grp_daily'), [
         hasBaergen() ? { href: '#/plukk', icon: 'berry', tone: 'berry', label: t('pick_title'), sub: t('pick_sub') } : null,
         { href: '#/skjema?kind=sjekkliste', icon: 'check', label: t('checklists'), sub: t('checklists_sub'), badge: counts.flagged, badgeTone: 'bad' },
         { href: '#/mottak', icon: 'box', label: t('goods_receipt'), sub: t('goods_receipt_sub'), badge: dueNow || null },
+        { href: '#/pakking', icon: 'leaf', label: t('packing'), sub: t('packing_sub'), badge: toPack || null },
       ]),
       listGroup(t('grp_journals'), [
         { href: '#/sproyting', icon: 'drop', label: t('spraying') },
@@ -1632,10 +1637,11 @@
   async function viewAdminKeys() {
     const keys = (await api('GET', '/api/api-keys')).keys;
     const name = h('input', { id: 'ak_name', placeholder: t('key_name_ph') });
+    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')));
     const shown = h('div');
     const create = h('button', null, t('create_key'));
     create.addEventListener('click', busy(create, async () => {
-      const r = await api('POST', '/api/api-keys', { name: name.value });
+      const r = await api('POST', '/api/api-keys', { name: name.value, scope: scope.value });
       const code = h('code', { class: 'keybox' }, r.token);
       const copy = h('button', { class: 'secondary', type: 'button' }, t('copy'));
       copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.token); toast(t('copied')); } catch { /* marker manuelt */ } });
@@ -1644,13 +1650,229 @@
     }));
     return layout('#/admin', back(), h('h1', null, t('api_keys')),
       h('p', { class: 'small muted' }, t('api_keys_hint')),
-      h('div', { class: 'card' }, field('ak_name', t('name'), name), create, shown),
+      h('div', { class: 'card' }, field('ak_name', t('name'), name), field('ak_scope', t('key_scope'), scope), create, shown),
       h('div', { class: 'card' }, keys.length ? h('ul', { class: 'list' }, keys.map((k) => {
         const rv = h('button', { class: 'ghost' }, t('revoke'));
         rv.addEventListener('click', busy(rv, async () => { if (!confirm(t('revoke_confirm'))) return; await api('DELETE', `/api/api-keys/${k.id}`); render(); }));
-        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
+        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
           k.revoked ? h('span', { class: 'badge' }, t('revoked')) : rv);
       })) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  // ---------- Salgsordre og pakking ----------
+  const ORDER_STATUS = { ny: 'warn', pakket: 'ok', sendt: 'ok', kansellert: '' };
+  const orderBadge = (s) => h('span', { class: 'badge ' + (ORDER_STATUS[s] || '') }, t('ost_' + s));
+  const nextWeekday = (wd) => { let d = todayStr(); for (let i = 0; i < 7; i++) { if (parse(d).getDay() === wd) return d; d = addDays(d, 1); } return todayStr(); };
+  async function loadSaleProducts() { return (await api('GET', '/api/sale-products')).products; }
+  const unitTxt = (u) => (u ? ' ' + u : '');
+
+  // Linjeredigering: vare fra lista eller fritekst + antall
+  function lineEditor(initial, products, opts = {}) {
+    const box = h('div', { class: 'ol-lines' });
+    const active = products.filter((p) => p.active);
+    const addRow = (l = {}) => {
+      const sel = h('select', { 'aria-label': t('ol_product') }, h('option', { value: '' }, t('free_text')), active.map((p) => h('option', { value: p.id }, p.name + (p.unit ? ` (${p.unit})` : ''))));
+      sel.value = l.product_id ? String(l.product_id) : '';
+      const txt = h('input', { value: l.product_id ? '' : (l.text || ''), placeholder: t('other_product_ph'), 'aria-label': t('other_product_ph') });
+      const q = h('input', { value: l.qty ?? l.qty_ordered ?? '', inputmode: 'decimal', class: 'ol-qty', placeholder: t('qty'), 'aria-label': t('qty') });
+      const rm = h('button', { class: 'ghost', type: 'button', 'aria-label': t('remove') }, '✕');
+      const sync = () => txt.classList.toggle('hidden', !!sel.value);
+      sel.addEventListener('change', sync); sync();
+      const row = h('div', { class: 'ol-row' }, sel, txt, q, rm);
+      row._get = () => ({ product_id: sel.value ? Number(sel.value) : null, text: sel.value ? null : txt.value.trim(), qty: q.value.trim() === '' ? null : Number(q.value.replace(',', '.')) });
+      rm.addEventListener('click', () => row.remove());
+      box.append(row);
+      return row;
+    };
+    (initial.length ? initial : opts.empty ? [] : [{}]).forEach(addRow);
+    const add = h('button', { class: 'secondary', type: 'button' }, '+ ', t('add_line'));
+    add.addEventListener('click', () => addRow().querySelector('select').focus());
+    return {
+      el: h('div', null, box, add),
+      set: (ls) => { box.replaceChildren(); ls.forEach(addRow); },
+      get: () => [...box.children].map((r) => r._get()).filter((l) => l.product_id || l.text),
+    };
+  }
+
+  async function viewPacking() {
+    const [open, done] = await Promise.all([api('GET', '/api/orders?status=open'), api('GET', '/api/orders?status=done')]);
+    const row = (o) => h('li', null, h('a', { href: `#/ordre?id=${o.id}`, class: 'spread plain' },
+      h('span', null, h('strong', null, o.customer_name), h('br'),
+        h('span', { class: 'small muted' }, [fmtD(o.delivery_date), `${o.line_count} ${t('lines')}`, o.number, o.packed_by_name].filter(Boolean).join(' · '))),
+      h('span', { class: 'row' }, o.status !== 'ny' || o.delivery_date < todayStr() ? orderBadge(o.status) : null, o.send_error && o.status === 'pakket' ? h('span', { class: 'badge bad' }, t('not_sent')) : null, h('span', { 'aria-hidden': 'true' }, '›'))));
+    const byDate = {};
+    for (const o of open.orders) (byDate[o.delivery_date] = byDate[o.delivery_date] || []).push(o);
+    return layout(isMgr() ? '#/admin' : '#/reg', backLink('#/reg', t('reg_title')), h('h1', null, t('packing')),
+      isMgr() ? h('div', { class: 'row wrap' }, h('a', { href: '#/ordre/ny', class: 'btn' }, '+ ', t('new_order')), h('a', { href: '#/admin/kunder', class: 'btn secondary' }, t('customers')), h('a', { href: '#/admin/varer', class: 'btn secondary' }, t('sale_products'))) : null,
+      Object.keys(byDate).length ? Object.entries(byDate).map(([d, os]) => h('div', { class: 'card' }, h('h2', null, `${t('to_pack')} – ${fmtD(d)}`), h('ul', { class: 'list' }, os.map(row))))
+        : h('div', { class: 'card' }, h('p', { class: 'muted' }, t('nothing_to_pack'))),
+      h('div', { class: 'card' }, h('h2', null, t('recent_packed')), done.orders.length ? h('ul', { class: 'list' }, done.orders.slice(0, 25).map(row)) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  async function viewOrder() {
+    const id = Number(qs().get('id'));
+    const [{ order: o, mail_configured }, products] = await Promise.all([api('GET', `/api/orders/${id}`), loadSaleProducts()]);
+    const head = [backLink('#/pakking', t('packing')), h('div', { class: 'spread' }, h('h1', null, o.customer_name), orderBadge(o.status)),
+      h('p', { class: 'muted' }, [fmtD(o.delivery_date), o.number, t('src_' + o.source)].join(' · ')),
+      o.note ? h('div', { class: 'notice' }, o.note) : null];
+    const mgrTools = [];
+    if (isMgr()) {
+      if (o.status === 'ny') mgrTools.push(h('a', { href: `#/ordre/ny?id=${o.id}`, class: 'btn secondary' }, t('edit')));
+      if (o.status !== 'kansellert' && o.status !== 'ny') {
+        const re = h('button', { class: 'secondary' }, t('reopen'));
+        re.addEventListener('click', busy(re, async () => { if (!confirm(t('reopen_confirm'))) return; await api('PATCH', `/api/orders/${o.id}`, { status: 'ny' }); render(); }));
+        mgrTools.push(re);
+      }
+      if (o.status === 'ny') {
+        const cx = h('button', { class: 'ghost' }, t('cancel_order'));
+        cx.addEventListener('click', busy(cx, async () => { if (!confirm(t('cancel_order_confirm'))) return; await api('PATCH', `/api/orders/${o.id}`, { status: 'kansellert' }); go('#/pakking'); }));
+        mgrTools.push(cx);
+      }
+      if (o.source_text) mgrTools.push(h('details', { class: 'small' }, h('summary', null, t('original_order')), h('pre', { class: 'pre-wrap' }, o.source_text)));
+    }
+
+    if (o.status === 'ny') {
+      // Pakkeskjema
+      const inputs = o.lines.map((l) => {
+        const q = h('input', { value: l.qty_ordered ?? '', inputmode: 'decimal', class: 'ol-qty', 'aria-label': `${t('packed')} ${l.name}` });
+        return { l, q, row: h('div', { class: 'pk-row' }, h('span', { class: 'pk-name' }, l.name, h('span', { class: 'small muted' }, `${t('ordered')}: ${num(l.qty_ordered, 2)}${unitTxt(l.unit)}`)), q, h('span', { class: 'small muted pk-unit' }, l.unit || '')) };
+      });
+      const extra = lineEditor([], products, { empty: true });
+      const note = h('textarea', { id: 'pk_note', rows: 2, placeholder: t('pack_note_ph') });
+      const done = h('button', { class: 'big' }, t('done_packed'));
+      done.addEventListener('click', busy(done, async () => {
+        const lines = inputs.map(({ l, q }) => ({ id: l.id, qty_packed: q.value.trim() === '' ? null : Number(q.value.replace(',', '.')) }));
+        if (lines.some((x) => x.qty_packed == null || Number.isNaN(x.qty_packed))) { toast(t('fill_all_packed'), true); return; }
+        const ex = extra.get().map((x) => ({ product_id: x.product_id, text: x.text, qty_packed: x.qty }));
+        if (ex.some((x) => !(x.qty_packed > 0))) { toast(t('extra_need_qty'), true); return; }
+        await api('POST', `/api/orders/${o.id}/pack`, { lines, extra: ex, pack_note: note.value });
+        toast(t('saved')); render();
+      }));
+      return layout('#/reg', ...head,
+        h('div', { class: 'card' }, h('h2', null, t('what_packed')), h('p', { class: 'small muted' }, t('pack_hint')), inputs.map((x) => x.row)),
+        h('div', { class: 'card' }, h('h2', null, t('extra_products')), h('p', { class: 'small muted' }, t('extra_hint')), extra.el),
+        h('div', { class: 'card' }, field('pk_note', t('comment'), note), done),
+        mgrTools.length ? h('div', { class: 'row wrap' }, mgrTools) : null);
+    }
+
+    // Pakket / sendt / kansellert
+    const rows = o.lines.map((l) => {
+      const diff = !l.extra && l.qty_ordered != null && l.qty_packed !== l.qty_ordered;
+      return h('tr', { class: diff ? 'diff' : null }, h('td', null, l.name, l.extra ? h('span', { class: 'small muted' }, ` (${t('extra')})`) : null),
+        h('td', { class: 'num' }, l.extra ? '–' : num(l.qty_ordered, 2)), h('td', { class: 'num' }, h('strong', null, num(l.qty_packed, 2))), h('td', null, l.unit || ''));
+    });
+    const sendBox = h('div', { class: 'card' });
+    if (o.status !== 'kansellert') {
+      const to = o.customer_emails;
+      sendBox.append(h('h2', null, t('packing_slip')));
+      if (o.sent_at) sendBox.append(h('p', { class: 'notice ok' }, t('sent_to', { to: o.sent_to, when: fmtDT(o.sent_at) })));
+      else if (o.send_error) sendBox.append(h('p', { class: 'notice error' }, `${t('send_failed_note')} (${o.send_error})`));
+      if (!to.length) sendBox.append(h('p', { class: 'muted' }, t('no_recipients_note')));
+      else if (!mail_configured) sendBox.append(h('p', { class: 'muted' }, t('mail_not_setup_note')));
+      else if (!o.sent_at || isMgr()) {
+        const send = h('button', { class: o.sent_at ? 'secondary' : 'big' }, o.sent_at ? t('send_again') : t('send_slip_to', { to: to.join(', ') }));
+        send.addEventListener('click', busy(send, async () => { if (o.sent_at && !confirm(t('send_again_confirm'))) return; await api('POST', `/api/orders/${o.id}/send`, {}); toast(t('slip_sent')); render(); }));
+        sendBox.append(send);
+      }
+      sendBox.append(h('p', null, h('a', { href: `/api/orders/${o.id}/pakkseddel`, target: '_blank', rel: 'noopener' }, t('open_print_slip'))));
+    }
+    return layout('#/reg', ...head,
+      h('div', { class: 'card' }, h('h2', null, t('packed')), h('p', { class: 'small muted' }, o.packed_by_name ? `${o.packed_by_name} · ${fmtDT(o.packed_at)}` : ''),
+        h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, t('ol_product')), h('th', { class: 'num' }, t('ordered')), h('th', { class: 'num' }, t('delivered')), h('th', null, ''))), h('tbody', null, rows)),
+        o.pack_note ? h('p', null, h('strong', null, `${t('comment')}: `), o.pack_note) : null),
+      sendBox, mgrTools.length ? h('div', { class: 'row wrap' }, mgrTools) : null);
+  }
+
+  async function viewOrderEdit() {
+    const id = Number(qs().get('id')) || null;
+    const [{ customers }, products, existing] = await Promise.all([api('GET', '/api/customers'), loadSaleProducts(), id ? api('GET', `/api/orders/${id}`) : null]);
+    const o = existing ? existing.order : null;
+    const act = customers.filter((c) => c.active || (o && c.id === o.customer_id));
+    if (!act.length) return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('new_order')), h('div', { class: 'card' }, h('p', null, t('no_customers_yet')), h('a', { href: '#/admin/kunder', class: 'btn' }, t('customers'))));
+    const cust = h('select', { id: 'oe_c', disabled: !!o }, act.map((c) => h('option', { value: c.id }, c.name)));
+    if (o) cust.value = String(o.customer_id);
+    const date = h('input', { id: 'oe_d', type: 'date', value: o ? o.delivery_date : nextWeekday(2) });
+    const note = h('input', { id: 'oe_n', value: o ? o.note || '' : '', placeholder: t('order_note_ph') });
+    const ed = lineEditor(o ? o.lines.filter((l) => !l.extra).map((l) => ({ product_id: l.product_id, text: l.text, qty: l.qty_ordered })) : [], products);
+    let source = o ? o.source : 'manuell'; let sourceText = '';
+    const standingBtn = h('button', { class: 'secondary', type: 'button' }, t('fill_standing'));
+    standingBtn.addEventListener('click', () => {
+      const c = act.find((x) => String(x.id) === cust.value);
+      if (!c || !c.standing.length) { toast(t('no_standing'), true); return; }
+      ed.set(c.standing.map((l) => ({ ...l }))); source = 'fast';
+    });
+    const paste = h('textarea', { id: 'oe_p', rows: 5, placeholder: t('paste_ph') });
+    const parseBtn = h('button', { class: 'secondary', type: 'button' }, t('interpret'));
+    parseBtn.addEventListener('click', busy(parseBtn, async () => {
+      if (!paste.value.trim()) { paste.focus(); return; }
+      const r = await api('POST', '/api/orders/parse', { text: paste.value });
+      ed.set(r.lines.map((l) => ({ product_id: l.product_id, text: l.text, qty: l.qty })));
+      source = 'sms'; sourceText = paste.value;
+      const unknown = r.lines.filter((l) => !l.product_id).length;
+      toast(unknown ? t('parsed_unknown', { n: unknown }) : t('parsed_ok'));
+    }));
+    const save = h('button', { class: 'big' }, t('save_order'));
+    save.addEventListener('click', busy(save, async () => {
+      const lines = ed.get();
+      if (!lines.length) { toast(t('need_lines'), true); return; }
+      let r;
+      if (o) r = await api('PATCH', `/api/orders/${o.id}`, { delivery_date: date.value, note: note.value, lines });
+      else r = await api('POST', '/api/orders', { customer_id: Number(cust.value), delivery_date: date.value, note: note.value, lines, source, source_text: sourceText || null });
+      toast(t('saved')); go(`#/ordre?id=${r.order.id}`);
+    }));
+    return layout('#/admin', backLink(o ? `#/ordre?id=${o.id}` : '#/pakking', o ? o.customer_name : t('packing')), h('h1', null, o ? t('edit_order') : t('new_order')),
+      h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('oe_c', t('customer'), cust), field('oe_d', t('delivery_date'), date)), field('oe_n', t('note_to_packers'), note)),
+      o ? null : h('div', { class: 'card' }, h('h2', null, t('fill_from')), h('div', { class: 'row' }, standingBtn), field('oe_p', t('paste_order'), paste, t('paste_hint')), parseBtn),
+      h('div', { class: 'card' }, h('h2', null, t('order_lines')), ed.el), save);
+  }
+
+  async function viewAdminCustomers() {
+    const [{ customers }, products] = await Promise.all([api('GET', '/api/customers'), loadSaleProducts()]);
+    const card = (c) => {
+      const k = c.id || 'new';
+      const name = h('input', { id: `cu_n_${k}`, value: c.name || '' });
+      const comp = h('select', { id: `cu_c_${k}` }, h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen AS')); comp.value = c.company || 'toppe';
+      const em = h('input', { id: `cu_e_${k}`, value: (c.emails || []).join(', '), placeholder: 'innkjop@kunde.no, …', inputmode: 'email' });
+      const ph = h('input', { id: `cu_p_${k}`, value: c.phone || '', inputmode: 'tel' });
+      const ref = h('input', { id: `cu_r_${k}`, value: c.ext_ref || '' });
+      const act = h('input', { type: 'checkbox', checked: c.id ? !!c.active : true });
+      const st = lineEditor((c.standing || []).map((l) => ({ ...l })), products, { empty: true });
+      const save = h('button', null, t('save'));
+      save.addEventListener('click', busy(save, async () => {
+        const body = { name: name.value, company: comp.value, emails: em.value, phone: ph.value, ext_ref: ref.value, active: act.checked, standing: st.get() };
+        if (c.id) await api('PATCH', `/api/customers/${c.id}`, body); else await api('POST', '/api/customers', body);
+        toast(t('saved')); render();
+      }));
+      const body = h('div', { class: 'stack' }, h('div', { class: 'grid2' }, field(`cu_n_${k}`, t('name'), name), field(`cu_c_${k}`, t('company'), comp)),
+        field(`cu_e_${k}`, t('slip_recipients'), em, t('slip_recipients_hint')), h('div', { class: 'grid2' }, field(`cu_p_${k}`, t('phone'), ph), field(`cu_r_${k}`, t('customer_no'), ref)),
+        h('h3', null, t('standing_order')), h('p', { class: 'small muted' }, t('standing_hint')), st.el,
+        h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save));
+      return c.id ? h('details', { class: 'card' }, h('summary', { class: 'spread' }, h('span', null, h('strong', null, c.name), ' ', h('span', { class: 'small muted' }, [c.emails.length ? c.emails.join(', ') : t('no_recipients_short'), c.standing.length ? `${t('standing_order')}: ${c.standing.length}` : null, c.active ? null : t('inactive')].filter(Boolean).join(' · ')))), body)
+        : h('div', { class: 'card' }, h('h2', null, t('new_customer')), body);
+    };
+    return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('customers')), h('p', { class: 'small muted' }, t('customers_hint')), card({}), customers.map(card));
+  }
+
+  async function viewAdminSaleProducts() {
+    const products = await loadSaleProducts();
+    const row = (p) => {
+      const name = h('input', { value: p.name || '', placeholder: t('name'), 'aria-label': t('name') });
+      const unit = h('input', { value: p.unit || '', placeholder: t('unit_ph'), 'aria-label': t('unit'), class: 'ol-qty' });
+      const comp = h('select', { 'aria-label': t('company') }, h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen AS')); comp.value = p.company || 'toppe';
+      const ref = h('input', { value: p.ext_ref || '', placeholder: t('product_no'), 'aria-label': t('product_no') });
+      const al = h('input', { value: p.aliases || '', placeholder: t('aliases_ph'), 'aria-label': t('aliases') });
+      const act = h('input', { type: 'checkbox', checked: p.id ? !!p.active : true });
+      const save = h('button', null, p.id ? t('save') : t('add'));
+      save.addEventListener('click', busy(save, async () => {
+        const body = { name: name.value, unit: unit.value, company: comp.value, ext_ref: ref.value, aliases: al.value, active: act.checked };
+        if (p.id) await api('PATCH', `/api/sale-products/${p.id}`, body); else await api('POST', '/api/sale-products', body);
+        toast(t('saved')); render();
+      }));
+      return h('div', { class: 'card stack' + (p.id && !p.active ? ' dim' : '') }, h('div', { class: 'row nowrap' }, h('div', { class: 'grow' }, name), unit), h('div', { class: 'grid2' }, comp, ref), al,
+        h('div', { class: 'row' }, h('label', { class: 'check' }, act, t('active')), save));
+    };
+    return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('sale_products')), h('p', { class: 'small muted' }, t('sale_products_hint')),
+      h('h2', null, t('new_product')), row({}), h('h2', null, `${t('sale_products')} (${products.length})`), products.map(row));
   }
 
   // ---------- Håndbok ----------
@@ -2095,6 +2317,7 @@
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
     '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter,
+    '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
 
