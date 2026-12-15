@@ -1,6 +1,6 @@
 // Enkel service worker: appens skall caches, API går alltid mot nett.
-const CACHE = 'toppe-drift-v15';
-const SHELL = ['/', '/index.html', '/style.css?v=14', '/app.js?v=14', '/i18n.js?v=14', '/icon.svg', '/manifest.webmanifest', '/fonts/lexend-latin-400-normal.woff2', '/fonts/lexend-latin-600-normal.woff2'];
+const CACHE = 'toppe-drift-v16';
+const SHELL = ['/', '/index.html', '/style.css?v=15', '/app.js?v=15', '/i18n.js?v=15', '/icon.svg', '/manifest.webmanifest', '/fonts/lexend-latin-400-normal.woff2', '/fonts/lexend-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

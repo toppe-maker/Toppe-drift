@@ -87,6 +87,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, keyF
   const { str, numOrNull } = f2;
   const isAdmin = (u) => u.role === 'admin';
   const qty = (v) => { const n = numOrNull(v); if (n != null && (n < 0 || n > 1e6)) throw bad('invalid_number'); return n; };
+  const slipCc = () => emailsOf((db.prepare("SELECT value FROM settings WHERE key = 'slip_cc'").get() || {}).value);
   const emailsOf = (s) => String(s || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
 
   // ---------- Kunder og produkter ----------
@@ -323,8 +324,9 @@ ${o.note ? `<p style="color:#4f6056">${esc(o.note)}</p>` : ''}
     const to = emailsOf(o.customer_emails);
     if (!to.length) throw bad('no_recipients');
     const s = slip(o);
+    const cc = slipCc().filter((e) => !to.some((x) => x.toLowerCase() === e.toLowerCase()));
     try {
-      await mail.send({ to, cc: ctx.body.copy_me && ctx.user.email ? [ctx.user.email] : [], subject: s.subject, text: s.text, html: s.html, fromName: s.fromName });
+      await mail.send({ to, cc, subject: s.subject, text: s.text, html: s.html, fromName: s.fromName });
       db.prepare("UPDATE orders SET status = 'sendt', sent_at = datetime('now'), sent_to = ?, send_error = NULL WHERE id = ?").run(to.join(', '), o.id);
       audit(ctx.user, 'orders', o.id, 'send', null, { to });
     } catch (e) {
@@ -334,7 +336,14 @@ ${o.note ? `<p style="color:#4f6056">${esc(o.note)}</p>` : ''}
     return { order: out(getOrder(o.id)) };
   });
 
-  route('GET', '/api/mail/status', async () => ({ configured: mail.configured(), user: mail.config().user || null }), { admin: true });
+  route('GET', '/api/mail/status', async () => ({ configured: mail.configured(), user: mail.config().user || null, slip_cc: slipCc() }), { admin: true });
+  // Kopi av alle pakksedler (f.eks. til Jørn), lagret i settings
+  route('PUT', '/api/mail/slip-cc', async (ctx) => {
+    const list = emailsOf(Array.isArray(ctx.body.emails) ? ctx.body.emails.join(',') : ctx.body.emails);
+    if (list.some((e) => !mail.validAddr(e)) || list.length > 10) throw bad('invalid_email');
+    db.prepare("INSERT INTO settings (key, value) VALUES ('slip_cc', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(list.join(', '));
+    return { slip_cc: slipCc() };
+  }, { admin: true });
   route('POST', '/api/mail/test', async (ctx) => {
     if (!ctx.user.email) throw bad('no_recipients');
     await mail.send({ to: [ctx.user.email], subject: 'Test fra Toppe Drift', text: 'E-post fra appen virker.', html: '<p>E-post fra appen virker.</p>' }).catch((e) => { throw bad(e.message); });

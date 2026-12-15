@@ -1853,7 +1853,12 @@
       return c.id ? h('details', { class: 'card' }, h('summary', { class: 'spread' }, h('span', null, h('strong', null, c.name), ' ', h('span', { class: 'small muted' }, [c.emails.length ? c.emails.join(', ') : t('no_recipients_short'), c.standing.length ? `${t('standing_order')}: ${c.standing.length}` : null, c.active ? null : t('inactive')].filter(Boolean).join(' · ')))), body)
         : h('div', { class: 'card' }, h('h2', null, t('new_customer')), body);
     };
-    return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('customers')), h('p', { class: 'small muted' }, t('customers_hint')), card({}), customers.map(card));
+    const ms = await api('GET', '/api/mail/status').catch(() => ({ slip_cc: [] }));
+    const cc = h('input', { id: 'slip_cc', value: (ms.slip_cc || []).join(', '), inputmode: 'email' });
+    const ccSave = h('button', { class: 'secondary' }, t('save'));
+    ccSave.addEventListener('click', busy(ccSave, async () => { await api('PUT', '/api/mail/slip-cc', { emails: cc.value }); toast(t('saved')); }));
+    return layout('#/admin', backLink('#/pakking', t('packing')), h('h1', null, t('customers')), h('p', { class: 'small muted' }, t('customers_hint')),
+      h('div', { class: 'card' }, field('slip_cc', t('slip_cc'), cc, t('slip_cc_hint')), ccSave), card({}), customers.map(card));
   }
 
   async function viewAdminSaleProducts() {

@@ -109,10 +109,12 @@ test('ordre: kunde, fast bestilling, pakking, pakkseddel og sending', async () =
   assert.equal((await kari('POST', `/api/orders/${o.id}/send`)).body.error, 'mail_not_configured');
   // Sending via falsk SMTP
   Object.assign(process.env, { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.address().port), SMTP_SECURE: '0', SMTP_USER: 'jorntoppe@gmail.com', SMTP_PASS: 'hemmelig' });
+  assert.equal((await jorn('PUT', '/api/mail/slip-cc', { emails: 'JET@toppegartneri.test' })).status, 200);
   r = await kari('POST', `/api/orders/${o.id}/send`);
   assert.equal(r.status, 200);
   assert.equal(r.body.order.status, 'sendt');
-  assert.deepEqual(mails[0].rcpt, ['innkjop@makestad.test', 'john@makestad.test']);
+  assert.deepEqual(mails[0].rcpt, ['innkjop@makestad.test', 'john@makestad.test', 'JET@toppegartneri.test']);
+  assert.match(mails[0].body, /\r\nCc: JET@toppegartneri.test\r\n/);
   const body = Buffer.from(mails[0].body.split('Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString();
   assert.match(body, /Pakkseddel T\d{4}-0002/);
   assert.match(body, /Lollo Rosso: bestilt 20, levert 18 kasse/);
