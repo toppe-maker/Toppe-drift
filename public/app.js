@@ -1815,7 +1815,8 @@
     }));
     const save = h('button', { class: 'big' }, t('save_order'));
     save.addEventListener('click', busy(save, async () => {
-      const lines = ed.get();
+      // Linjer uten antall (f.eks. fra fast bestilling når kunden ikke vil ha varen) tas ikke med.
+      const lines = ed.get().filter((l) => l.qty != null && !Number.isNaN(l.qty) && l.qty > 0);
       if (!lines.length) { toast(t('need_lines'), true); return; }
       let r;
       if (o) r = await api('PATCH', `/api/orders/${o.id}`, { delivery_date: date.value, note: note.value, lines });
@@ -1825,7 +1826,7 @@
     return layout(isMgr() ? '#/admin' : '#/reg', backLink(o ? `#/ordre?id=${o.id}` : '#/pakking', o ? o.customer_name : t('packing')), h('h1', null, o ? t('edit_order') : t('new_order')),
       h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('oe_c', t('customer'), cust), field('oe_d', t('delivery_date'), date)), field('oe_n', t('note_to_packers'), note)),
       o ? null : h('div', { class: 'card' }, h('h2', null, t('fill_from')), h('div', { class: 'row' }, standingBtn), field('oe_p', t('paste_order'), paste, t('paste_hint')), parseBtn),
-      h('div', { class: 'card' }, h('h2', null, t('order_lines')), ed.el), save);
+      h('div', { class: 'card' }, h('h2', null, t('order_lines')), h('p', { class: 'small muted' }, t('order_lines_hint')), ed.el), save);
   }
 
   async function viewAdminCustomers() {
