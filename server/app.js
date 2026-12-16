@@ -689,7 +689,9 @@ function createApp(db, opts = {}) {
   require('./ordre').register({ route, db, bad, HttpError, isManager, audit, today, f2, keyFromHeaderScope });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });
   const { isoWeek, weekMonday } = require('./mottak');
-  require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday });
+  const maintHooks = {};
+  require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks: maintHooks });
+  require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });
 
   // ----- Ruting -----
   async function handleApi(req, res, url) {

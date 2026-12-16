@@ -7,6 +7,7 @@ const { SCHEMA3, seed3 } = require('./mottak');
 const { SCHEMA4 } = require('./handbok');
 const { SCHEMA5 } = require('./plan');
 const { SCHEMA6 } = require('./ordre');
+const { SCHEMA7 } = require('./vedlikehold');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS companies (
@@ -192,6 +193,9 @@ function migrate(db) {
   const hcols = db.prepare('PRAGMA table_info(handbook_nodes)').all().map((c) => c.name);
   if (hcols.length && !hcols.includes('title_en')) db.exec('ALTER TABLE handbook_nodes ADD COLUMN title_en TEXT');
   if (hcols.length && !hcols.includes('lang')) db.exec("ALTER TABLE handbook_nodes ADD COLUMN lang TEXT NOT NULL DEFAULT 'alle'");
+  // Vedlikehold: oppgaver i arbeidsplanen som kommer fra vedlikeholdslista
+  const tcols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
+  if (tcols.length && !tcols.includes('maint_id')) db.exec('ALTER TABLE tasks ADD COLUMN maint_id INTEGER');
 }
 
 function open(file) {
@@ -204,6 +208,7 @@ function open(file) {
   db.exec(SCHEMA4);
   db.exec(SCHEMA5);
   db.exec(SCHEMA6);
+  db.exec(SCHEMA7);
   migrate(db);
   seedBase(db);
   seed2(db);

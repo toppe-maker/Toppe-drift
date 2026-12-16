@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS winter_items (
 );
 `;
 
-function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday }) {
+function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks = {} }) {
   const { str, numOrNull, fileExists } = f2;
   const isAdmin = (u) => u.role === 'admin';
   const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
@@ -319,7 +319,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     if (ctx.query.series === '1' && t.series_id && isAdmin(ctx.user)) {
       db.prepare('UPDATE task_series SET active = 0 WHERE id = ?').run(t.series_id);
       db.prepare('DELETE FROM tasks WHERE series_id = ? AND date >= ? AND done_at IS NULL').run(t.series_id, today());
-    } else db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
+    } else { if (t.maint_id && hooks.taskDeleted) hooks.taskDeleted(t); db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id); }
     if (t.winter_id) db.prepare("UPDATE winter_items SET status = 'godkjent', task_id = NULL WHERE id = ? AND status = 'planlagt'").run(t.winter_id);
     return { ok: true };
   });
@@ -348,6 +348,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     db.prepare('UPDATE tasks SET done_at = ?, done_by = ? WHERE id = ?').run(done ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null, done ? ctx.user.id : null, t.id);
     if (done && !t.assignees.length) db.prepare('INSERT OR IGNORE INTO task_assignees (task_id, user_id) VALUES (?,?)').run(t.id, ctx.user.id);
     if (t.winter_id) db.prepare("UPDATE winter_items SET status = ?, updated_at = datetime('now') WHERE id = ?").run(done ? 'ferdig' : 'planlagt', t.winter_id);
+    if (t.maint_id && hooks.taskDone) hooks.taskDone(t, done, ctx.user);
     return { task: getTask(t.id) };
   });
 

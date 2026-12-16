@@ -540,6 +540,7 @@
         ['#/plan', t('work_plan')],
         ['#/plan/ikke-utfort', t('overdue')],
         ['#/vinter', t('winter_list'), badge(c.winter_suggestions)],
+        ['#/vedlikehold', t('maintenance')],
         isAdmin() ? ['#/plan/maler', t('templates')] : null,
       ]),
       ...sec(t('reg_title'), [
@@ -1884,6 +1885,204 @@
       h('h2', null, t('new_product')), row({}), h('h2', null, `${t('sale_products')} (${products.length})`), products.map(row));
   }
 
+  // ---------- Vedlikehold ----------
+  const UNIT = (u, n) => t(`mu_${u}${n > 1 ? 's' : ''}`);
+  const mdText = (md) => md ? new Date(2027, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { day: 'numeric', month: 'long' }) : '';
+  const ruleText = (r) => r.kind === 'min_le' ? t('rule_min_txt', { temp: num(r.temp, 1), days: r.days }) : t('rule_max_txt', { temp: num(r.temp, 1), days: r.days });
+  const schedText = (m) => m.kind === 'interval' ? (m.every_n > 1 ? t('every_n', { n: m.every_n, unit: UNIT(m.every_unit, S.lang === 'en' ? m.every_n : 1) }) : t('every_1', { unit: UNIT(m.every_unit, 1) }))
+    : m.kind === 'yearly' ? t('every_year_on', { date: mdText(m.yearly_md) })
+    : m.kind === 'weather' ? m.rules.map(ruleText).join(` ${t('or')} `) : t('mk_none');
+  const maintStatus = (m, today) => {
+    if (!m.active) return h('span', { class: 'badge' }, t('inactive'));
+    if (m.kind === 'weather') return m.weather_active ? h('span', { class: 'badge warn' }, t('weather_now')) : null;
+    if (m.open_task) return h('span', { class: 'badge ' + ((m.open_task.date || '') < today ? 'bad' : 'warn') }, (m.open_task.date || '') < today ? t('overdue_short') : t('due_now'));
+    return m.next_due ? h('span', { class: 'small muted' }, fmtD(m.next_due)) : null;
+  };
+
+  function weatherStrip(w, today) {
+    if (!w || !w.days || !w.days.length) return h('p', { class: 'muted small' }, t('no_forecast'));
+    const days = w.days.filter((d) => d.date >= today).slice(0, 9);
+    return h('div', null, h('div', { class: 'wx' }, days.map((d) => h('div', { class: 'wx-d' + (d.min <= 0 ? ' cold' : '') + (d.max >= 20 ? ' warm' : '') },
+      h('span', { class: 'wx-day' }, parse(d.date).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { weekday: 'short' })),
+      h('span', { class: 'wx-max' }, `${Math.round(d.max)}°`), h('span', { class: 'wx-min' }, `${Math.round(d.min)}°`)))),
+      h('p', { class: 'small muted' }, t('forecast_from', { when: w.fetched_at ? fmtDT(w.fetched_at.replace(' ', 'T') + 'Z') : '–' }), w.error ? ` · ${t('forecast_error')}` : ''));
+  }
+
+  async function viewMaint() {
+    const d = await api('GET', '/api/maint');
+    const admin = isAdmin();
+    const items = d.items.filter((m) => m.active || admin);
+    const row = (m) => h('li', null, h('a', { href: `#/vedlikehold/vis?id=${m.id}`, class: 'spread plain' },
+      h('span', null, h('strong', null, m.title), h('br'),
+        h('span', { class: 'small muted' }, [schedText(m), m.responsible_name, m.external ? `${t('external')}${m.vendor ? ': ' + m.vendor : ''}` : null, m.area_name || m.location_text].filter(Boolean).join(' · '))),
+      h('span', { class: 'row nowrap' }, maintStatus(m, d.today), h('span', { 'aria-hidden': 'true' }, '›'))));
+    const now = items.filter((m) => m.active && (m.open_task || m.weather_active));
+    const soon = items.filter((m) => m.active && !m.open_task && m.next_due && m.next_due <= addDays(d.today, 45) && m.kind !== 'weather');
+    const byKind = (k) => items.filter((m) => m.kind === k && !now.includes(m)).sort((a, b) => (a.next_due || a.yearly_md || '9').localeCompare(b.next_due || b.yearly_md || '9'));
+    const grp = (title, list, hint) => list.length ? h('div', { class: 'card' }, h('h2', null, title, ` (${list.length})`), hint ? h('p', { class: 'small muted' }, hint) : null, h('ul', { class: 'list' }, list.map(row))) : null;
+    let wxTools = null;
+    if (admin) {
+      const rf = h('button', { class: 'secondary small' }, t('refresh_forecast'));
+      rf.addEventListener('click', busy(rf, async () => { const r = await api('POST', '/api/maint-weather/refresh', {}); toast(r.ok ? t('saved') : t('forecast_error'), !r.ok); render(); }));
+      const lat = h('input', { id: 'wlat', value: d.pos.lat, inputmode: 'decimal' }), lon = h('input', { id: 'wlon', value: d.pos.lon, inputmode: 'decimal' });
+      const sp = h('button', { class: 'secondary small' }, t('save'));
+      sp.addEventListener('click', busy(sp, async () => { await api('PUT', '/api/maint-weather/pos', { lat: Number(lat.value.replace(',', '.')), lon: Number(lon.value.replace(',', '.')) }); toast(t('saved')); render(); }));
+      wxTools = h('div', null, rf, h('details', { class: 'small' }, h('summary', null, t('forecast_place')), h('div', { class: 'grid2' }, field('wlat', t('latitude'), lat), field('wlon', t('longitude'), lon)), sp));
+    }
+    return layout('#/plan', backLink('#/plan', t('work_plan')), h('h1', null, t('maintenance')),
+      h('p', { class: 'small muted' }, t('maint_hint')),
+      admin ? h('div', { class: 'row' }, h('a', { href: '#/vedlikehold/ny', class: 'btn' }, '+ ', t('new_maint'))) : null,
+      grp(t('maint_now'), now, t('maint_now_hint')),
+      h('div', { class: 'card' }, h('h2', null, t('forecast_toppe')), weatherStrip(d.weather, d.today), wxTools),
+      grp(t('maint_soon'), soon),
+      grp(t('mk_weather_h'), byKind('weather'), t('mk_weather_hint')),
+      grp(t('mk_yearly_h'), byKind('yearly')),
+      grp(t('mk_interval_h'), byKind('interval')),
+      grp(t('mk_none_h'), byKind('none')),
+      !items.length ? h('div', { class: 'card' }, h('p', { class: 'muted' }, t('no_maint'))) : null);
+  }
+
+  async function viewMaintItem() {
+    const id = Number(qs().get('id'));
+    const { item: m, weather } = await api('GET', `/api/maint/${id}`);
+    const admin = isAdmin();
+    const facts = [
+      [t('when'), schedText(m) + (m.kind === 'weather' && m.undo_title ? ` · ${t('when_turns')}: ${m.undo_title}` : '')],
+      m.next_due ? [t('next_time'), fmtD(m.next_due) + (m.lead_days ? ` (${t('task_days_before', { n: m.lead_days })})` : '')] : null,
+      m.last_done ? [t('last_done'), fmtD(m.last_done)] : null,
+      [t('responsible'), m.responsible_name || t('not_set')],
+      m.external ? [t('done_by_external'), [m.vendor, m.vendor_contact].filter(Boolean).join(' · ') || t('yes')] : null,
+      m.area_name || m.location_text ? [t('where'), m.area_name || m.location_text] : null,
+      m.estimate_hours ? [t('estimate'), `${num(m.estimate_hours)} ${HU()}`] : null,
+    ].filter(Boolean);
+    // Kvitter utført
+    const note = h('textarea', { id: 'mn', rows: 2, placeholder: t('maint_note_ph') });
+    const vendor = h('input', { id: 'mv', value: m.external ? m.vendor || '' : '' });
+    const ph = photoInput('mp');
+    const done = h('button', { class: 'big' }, t('mark_done'));
+    done.addEventListener('click', busy(done, async () => { await api('POST', `/api/maint/${m.id}/done`, { note: note.value, vendor: vendor.value, photo_ids: ph.get() }); toast(t('saved')); render(); }));
+    const addPh = (() => {
+      const inp = h('input', { type: 'file', id: 'maintph', accept: 'image/*', multiple: true, class: 'visually-hidden' });
+      const st = h('span', { class: 'small muted' });
+      inp.addEventListener('change', async () => {
+        const ids = [];
+        for (const f of inp.files) { st.textContent = t('uploading'); try { ids.push((await uploadFile(f)).id); } catch (e) { toast(errText(e), true); } }
+        st.textContent = '';
+        if (ids.length) { await api('POST', `/api/maint/${m.id}/photos`, { file_ids: ids }); toast(t('saved')); render(); }
+      });
+      return h('div', { class: 'row' }, h('label', { for: 'maintph', class: 'btn secondary small' }, icon('image'), ' ', t('add_photo')), st, inp);
+    })();
+    const logRow = (l) => h('li', null, h('div', { class: 'spread' }, h('strong', null, t('ml_' + l.type)), h('span', { class: 'small muted' }, fmtD(l.date))),
+      h('div', { class: 'small muted' }, [l.user_name, l.vendor].filter(Boolean).join(' · ')), l.note ? h('div', { class: 'small' }, l.note) : null,
+      l.photo_ids.length ? h('div', { class: 'gallery' }, l.photo_ids.map((fid) => h('a', { href: `/api/files/${fid}`, target: '_blank', rel: 'noopener' }, h('img', { src: `/api/files/${fid}`, alt: '' })))) : null);
+    let taskBtn = null;
+    if (admin && !m.open_task && m.active) {
+      taskBtn = h('button', { class: 'secondary' }, t('make_task_now'));
+      taskBtn.addEventListener('click', busy(taskBtn, async () => { const r = await api('POST', `/api/maint/${m.id}/task`, {}); toast(t('saved')); go(`#/oppgave?id=${r.task_id}`); }));
+    }
+    let del = null;
+    if (admin) {
+      del = h('button', { class: 'ghost' }, t('remove'));
+      del.addEventListener('click', busy(del, async () => { if (!confirm(t('maint_delete_confirm'))) return; await api('DELETE', `/api/maint/${m.id}`); go('#/vedlikehold'); }));
+    }
+    return layout('#/plan', backLink('#/vedlikehold', t('maintenance')),
+      h('div', { class: 'spread' }, h('h1', null, m.title), maintStatus(m, todayStr())),
+      m.weather_active && m.weather_note ? h('div', { class: 'notice' }, m.weather_note) : null,
+      m.open_task ? h('div', { class: 'notice' }, t('task_in_plan', { date: m.open_task.date ? fmtD(m.open_task.date) : '' }), ' ', h('a', { href: `#/oppgave?id=${m.open_task.id}` }, t('open_task'))) : null,
+      h('div', { class: 'card' }, m.description ? h('p', { class: 'hbpage' }, m.description) : null,
+        h('dl', { class: 'facts' }, facts.map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))),
+      h('section', { class: 'panel' }, h('h2', null, t('photos')),
+        m.photo_ids.length ? h('div', { class: 'gallery' }, m.photo_ids.map((fid) => h('a', { href: `/api/files/${fid}`, target: '_blank', rel: 'noopener', title: t('open_full') }, h('img', { src: `/api/files/${fid}`, alt: '' }))))
+          : h('p', { class: 'muted small' }, t('no_photos')), addPh),
+      m.active ? h('div', { class: 'card' }, h('h2', null, t('mark_done_h')), h('p', { class: 'small muted' }, t('mark_done_hint')),
+        field('mn', t('comment'), note), m.external ? field('mv', t('vendor_used'), vendor) : null, h('div', { class: 'field' }, h('label', null, t('add_photo')), ph.el), done) : null,
+      m.kind === 'weather' ? h('div', { class: 'card' }, h('h2', null, t('forecast_toppe')), weatherStrip(weather, todayStr())) : null,
+      h('div', { class: 'card' }, h('h2', null, t('history')), m.log.length ? h('ul', { class: 'list' }, m.log.map(logRow)) : h('p', { class: 'muted small' }, t('no_entries'))),
+      admin ? h('div', { class: 'row wrap' }, h('a', { href: `#/vedlikehold/ny?id=${m.id}`, class: 'btn secondary' }, t('edit')), taskBtn, del) : null);
+  }
+
+  async function viewMaintEdit() {
+    const id = Number(qs().get('id')) || null;
+    const [existing, users] = await Promise.all([id ? api('GET', `/api/maint/${id}`) : null, loadUsers()]);
+    const m = existing ? existing.item : { kind: 'yearly', company: 'toppe', every_n: 1, every_unit: 'year', lead_days: 7, rules: [{ kind: 'min_le', temp: -3, days: 1 }], active: 1, photo_ids: [] };
+    const title = h('input', { id: 'me_t', value: m.title || '' });
+    const desc = h('textarea', { id: 'me_d', rows: 3 }, m.description || '');
+    const comp = h('select', { id: 'me_c' }, h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen AS')); comp.value = m.company;
+    const area = areaSelect('me_a', m.area_id);
+    area.append(h('option', { value: 'other' }, t('other_place')));
+    const place = h('input', { id: 'me_l', value: m.location_text || '', placeholder: t('other_place_ph'), 'aria-label': t('other_place') });
+    const placeWrap = h('div', { class: 'field' + (m.location_text && !m.area_id ? '' : ' hidden') }, place);
+    if (m.location_text && !m.area_id) area.value = 'other';
+    area.addEventListener('change', () => placeWrap.classList.toggle('hidden', area.value !== 'other'));
+    const resp = h('select', { id: 'me_r' }, h('option', { value: '' }, t('not_set')), users.filter((u) => u.active || u.id === m.responsible_id).map((u) => h('option', { value: u.id }, u.name)));
+    resp.value = m.responsible_id || '';
+    const ext = h('input', { type: 'checkbox', id: 'me_x', checked: !!m.external });
+    const vendor = h('input', { id: 'me_v', value: m.vendor || '', placeholder: t('vendor_ph') });
+    const vcont = h('input', { id: 'me_vc', value: m.vendor_contact || '', placeholder: t('vendor_contact_ph') });
+    const extBox = h('div', { class: 'grid2' + (m.external ? '' : ' hidden') }, field('me_v', t('vendor'), vendor), field('me_vc', t('vendor_contact'), vcont));
+    ext.addEventListener('change', () => extBox.classList.toggle('hidden', !ext.checked));
+    const est = h('input', { id: 'me_e', value: m.estimate_hours ?? '', inputmode: 'decimal' });
+    // Når
+    const kind = h('select', { id: 'me_k' }, ['yearly', 'interval', 'weather', 'none'].map((k) => h('option', { value: k }, t('mk_' + k + '_opt')))); kind.value = m.kind;
+    const md = m.yearly_md || '10-01';
+    const ymon = h('select', { id: 'me_ym', 'aria-label': t('month') }, Array.from({ length: 12 }, (_, i) => h('option', { value: pad(i + 1) }, new Date(2027, i, 1).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { month: 'long' }))));
+    ymon.value = md.slice(0, 2);
+    const yday = h('input', { id: 'me_yd', value: Number(md.slice(3)), inputmode: 'numeric', class: 'ol-qty', 'aria-label': t('day') });
+    const lead = h('input', { id: 'me_ld', value: m.lead_days ?? 0, inputmode: 'numeric', class: 'ol-qty' });
+    const en = h('input', { id: 'me_n', value: m.every_n || 1, inputmode: 'numeric', class: 'ol-qty' });
+    const eu = h('select', { id: 'me_u', 'aria-label': t('unit') }, ['day', 'week', 'month', 'year'].map((u) => h('option', { value: u }, UNIT(u, 2)))); eu.value = m.every_unit || 'month';
+    const nd = h('input', { id: 'me_nd', type: 'date', value: m.next_due || todayStr() });
+    const ruleBox = h('div', { class: 'stack' });
+    const addRule = (r = { kind: 'min_le', temp: -3, days: 1 }) => {
+      const k = h('select', { 'aria-label': t('condition') }, h('option', { value: 'min_le' }, t('rule_min')), h('option', { value: 'max_ge' }, t('rule_max'))); k.value = r.kind;
+      const tp = h('input', { value: r.temp, inputmode: 'decimal', class: 'ol-qty', 'aria-label': '°C' });
+      const dy = h('input', { value: r.days, inputmode: 'numeric', class: 'ol-qty', 'aria-label': t('days_short') });
+      const rm = h('button', { type: 'button', class: 'ghost', 'aria-label': t('remove') }, '✕');
+      const row = h('div', { class: 'rule-row' }, ruleBox.children.length ? h('span', { class: 'small muted' }, t('or')) : null, k, tp, h('span', null, '°C'), h('span', { class: 'small' }, t('in_at_least')), dy, h('span', { class: 'small' }, t('days_word')), rm);
+      row._get = () => ({ kind: k.value, temp: Number(tp.value.replace(',', '.')), days: Number(dy.value) });
+      rm.addEventListener('click', () => row.remove());
+      ruleBox.append(row);
+    };
+    (m.rules && m.rules.length ? m.rules : [{ kind: 'min_le', temp: -3, days: 1 }]).forEach(addRule);
+    const addR = h('button', { type: 'button', class: 'secondary small' }, '+ ', t('add_or_rule'));
+    addR.addEventListener('click', () => { if (ruleBox.children.length < 3) addRule(); });
+    const undo = h('input', { id: 'me_un', value: m.undo_title || '', placeholder: t('undo_ph') });
+    const panes = {
+      yearly: h('div', { class: 'field' }, h('label', { for: 'me_ym' }, t('date_each_year')), h('div', { class: 'row nowrap' }, yday, ymon)),
+      interval: h('div', { class: 'stack' }, h('div', { class: 'field' }, h('label', { for: 'me_n' }, t('every')), h('div', { class: 'row nowrap' }, en, eu)),
+        field('me_nd', t('next_time'), nd, t('interval_hint'))),
+      weather: h('div', { class: 'stack' }, h('p', { class: 'small muted' }, t('weather_rules_hint')), ruleBox, addR, field('me_un', t('when_turns_task'), undo, t('when_turns_hint'))),
+      none: h('p', { class: 'small muted' }, t('mk_none_hint')),
+    };
+    const paneBox = h('div');
+    const leadWrap = field('me_ld', t('lead_days'), lead, t('lead_days_hint'));
+    const showPane = () => { paneBox.replaceChildren(panes[kind.value]); leadWrap.classList.toggle('hidden', !['yearly', 'interval'].includes(kind.value)); };
+    kind.addEventListener('change', showPane); showPane();
+    const ph = photoInput('me_p', true, { initial: m.photo_ids, camera: false });
+    const act = h('input', { type: 'checkbox', checked: !!m.active });
+    const save = h('button', { class: 'big' }, t('save'));
+    save.addEventListener('click', busy(save, async () => {
+      if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
+      const other = area.value === 'other';
+      const body = { title: title.value, description: desc.value, company: comp.value, area_id: area.value && !other ? Number(area.value) : null, location_text: other ? place.value : null,
+        responsible_id: resp.value ? Number(resp.value) : null, external: ext.checked, vendor: vendor.value, vendor_contact: vcont.value, estimate_hours: est.value.trim() === '' ? null : Number(est.value.replace(',', '.')),
+        kind: kind.value, lead_days: Number(lead.value) || 0, active: act.checked, photo_ids: ph.get() };
+      if (kind.value === 'yearly') body.yearly_md = `${ymon.value}-${pad(Math.min(31, Math.max(1, Number(yday.value) || 1)))}`;
+      if (kind.value === 'interval') Object.assign(body, { every_n: Number(en.value), every_unit: eu.value, next_due: nd.value });
+      if (kind.value === 'weather') Object.assign(body, { rules: [...ruleBox.children].map((r) => r._get()), undo_title: undo.value });
+      const r = m.id ? await api('PATCH', `/api/maint/${m.id}`, body) : await api('POST', '/api/maint', body);
+      toast(t('saved')); go(`#/vedlikehold/vis?id=${r.item.id}`);
+    }));
+    return layout('#/plan', backLink(m.id ? `#/vedlikehold/vis?id=${m.id}` : '#/vedlikehold', m.id ? m.title : t('maintenance')), h('h1', null, m.id ? t('edit_maint') : t('new_maint')),
+      h('div', { class: 'card' }, field('me_t', t('what_needs_doing'), title), field('me_d', t('description'), desc, t('maint_desc_hint')), h('div', { class: 'field' }, h('label', null, t('photos')), ph.el)),
+      h('div', { class: 'card' }, h('h2', null, t('when')), field('me_k', t('maint_kind'), kind), paneBox, leadWrap),
+      h('div', { class: 'card' }, h('h2', null, t('who')), field('me_r', t('responsible'), resp, t('responsible_hint')),
+        h('label', { class: 'check' }, ext, t('done_by_external')), extBox, field('me_e', t('estimate_h'), est)),
+      h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('me_c', t('company'), comp), field('me_a', t('where'), area)), placeWrap,
+        h('label', { class: 'check' }, act, t('active'))),
+      save);
+  }
+
   // ---------- Håndbok ----------
   const isVideo = (u) => /youtu\.?be|vimeo\.com|\.mp4($|\?)/i.test(u || '');
   const hbIcon = (n) => ({ folder: 'folder', page: 'page', file: 'file' }[n.kind] || (isVideo(n.url) ? 'play' : 'link'));
@@ -2090,7 +2289,7 @@
         (() => { const b = h('button', { class: 'secondary small', type: 'button' }, t('copy_prev_week')); b.addEventListener('click', busy(b, async () => { if (!confirm(t('copy_prev_week_confirm'))) return; const r = await api('POST', '/api/plan/copy-week', { week: w.week }); toast(`${r.changed} ${t('changes')}`); render(); })); return b; })(),
         h('a', { href: '#/plan/maler', class: 'btn secondary small' }, t('templates')),
         h('a', { href: '#/plan/ikke-utfort', class: 'btn secondary small' }, t('overdue')),
-        h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list'))) : h('div', { class: 'row' }, h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list'))),
+        h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list')), h('a', { href: '#/vedlikehold', class: 'btn secondary small' }, t('maintenance'))) : h('div', { class: 'row' }, h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list')), h('a', { href: '#/vedlikehold', class: 'btn secondary small' }, t('maintenance'))),
       h('div', { class: 'card' }, h('h2', null, t('shifts')), grid, admin ? h('p', { class: 'small muted' }, t('shift_grid_hint')) : null), editor,
       taskSection);
   }
@@ -2159,7 +2358,8 @@
       h('h1', null, task.title, task.done_at ? h('span', { class: 'badge ok' }, ' ✓') : null),
       h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
         task.notes ? h('p', { class: 'hbpage' }, task.notes) : null,
-        task.series_id ? h('p', { class: 'small muted' }, t('repeating_task')) : null),
+        task.series_id ? h('p', { class: 'small muted' }, t('repeating_task')) : null,
+        task.maint_id ? h('p', null, h('a', { href: `#/vedlikehold/vis?id=${task.maint_id}` }, icon('gear'), ' ', t('open_maint'))) : null),
       h('section', { class: 'panel' }, h('h2', null, t('photos')),
         task.photo_ids.length ? h('div', { class: 'gallery' }, task.photo_ids.map((fid) => h('a', { href: `/api/files/${fid}`, target: '_blank', rel: 'noopener', title: t('open_full') }, h('img', { src: `/api/files/${fid}`, alt: '' }))))
           : h('p', { class: 'muted small' }, t('no_photos')),
@@ -2325,7 +2525,7 @@
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
-    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter,
+    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
