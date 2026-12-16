@@ -1542,12 +1542,12 @@
       okBtn.addEventListener('click', st.setOk);
       badBtn.addEventListener('click', () => { st.result = 'avvik'; li.classList.remove('missing'); draw(); });
       const exp = expectedQty(l);
-      li.append(
+      li.append(...[ // Element.append skriver «null» som tekst – filtrer bort tomme
         h('div', { class: 'spread' }, h('strong', null, l.name), exp != null ? h('span', { class: 'big-num' }, trayText(l, exp)) : null),
         l.tray_size && exp != null ? h('div', { class: 'small muted' }, `${num(exp, 0)} ${t('plants')} · ${l.tray_size} ${t('per_tray')}`) : null,
         h('div', { class: 'small muted' }, [l.item_no, qtyLine(l)].filter(Boolean).join(' · ')),
         l.warnings.length ? h('div', { class: 'row' }, l.warnings.map((w) => h('span', { class: 'badge warn' }, '⚠ ', t('w_' + w)))) : null,
-        h('div', { class: 'choices' }, okBtn, badBtn), detail);
+        h('div', { class: 'choices' }, okBtn, badBtn), detail].filter(Boolean));
       draw();
       return li;
     });
