@@ -197,7 +197,12 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
 
   // Etter utført: neste dato for intervall og årlig.
   const advance = (m, doneDate) => {
-    if (m.kind === 'interval') return addInterval(doneDate, m.every_n, m.every_unit);
+    if (m.kind === 'interval') {
+      // Fast rytme fra satt dato (f.eks. frister den 15. annenhver måned), neste etter utført-datoen.
+      let d = m.next_due || doneDate, guard = 0;
+      do { d = addInterval(d, m.every_n, m.every_unit); } while (d <= doneDate && ++guard < 1000);
+      return d;
+    }
     if (m.kind === 'yearly') return nextYearly(m.yearly_md, m.next_due && m.next_due > doneDate ? m.next_due : doneDate, true);
     return m.next_due;
   };

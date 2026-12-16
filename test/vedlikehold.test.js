@@ -70,10 +70,10 @@ test('vedlikehold: intervall, kvittering via oppgave og direkte, hopp over', asy
   // Ingen dobbel oppgave ved ny gjennomgang
   await jorn('GET', '/api/maint');
   assert.equal(tasksFor(m.id).length, 1);
-  // Kari krysser av i arbeidsplanen → logg og neste dato fra i dag
+  // Kari krysser av i arbeidsplanen → logg og neste dato i fast rytme (12.5. + 2 uker)
   await kari('POST', `/api/tasks/${t.id}/done`, { done: true });
   r = await kari('GET', `/api/maint/${m.id}`);
-  assert.equal(r.body.item.next_due, '2027-05-24');
+  assert.equal(r.body.item.next_due, '2027-05-26');
   assert.equal(r.body.item.open_task, null);
   assert.deepEqual(r.body.item.log.map((l) => [l.type, l.user_name, l.vendor]), [['utfort', 'Kari', 'Rør AS']]);
   // Angrer avkrysning → tilbake
@@ -84,19 +84,23 @@ test('vedlikehold: intervall, kvittering via oppgave og direkte, hopp over', asy
   assert.equal(r.body.item.open_task.id, t.id);
   // Kvitter direkte med kommentar → oppgaven blir ferdig
   r = await kari('POST', `/api/maint/${m.id}/done`, { note: 'Byttet pakning' });
-  assert.equal(r.body.item.next_due, '2027-05-24');
+  assert.equal(r.body.item.next_due, '2027-05-26');
   assert.ok(db.prepare('SELECT done_at FROM tasks WHERE id = ?').get(t.id).done_at);
   // Ny oppgave når tiden kommer
-  clock = '2027-05-21T08:00';
+  clock = '2027-05-23T08:00';
   await jorn('GET', '/api/maint');
   t = tasksFor(m.id)[1];
-  assert.equal(t.date, '2027-05-24');
+  assert.equal(t.date, '2027-05-26');
   // Admin sletter oppgaven = hopp over
   await jorn('DELETE', `/api/tasks/${t.id}`);
   r = await jorn('GET', `/api/maint/${m.id}`);
-  assert.equal(r.body.item.next_due, '2027-06-07');
+  assert.equal(r.body.item.next_due, '2027-06-09');
   assert.equal(r.body.item.log[0].type, 'hoppet_over');
   assert.equal(tasksFor(m.id).length, 1);
+  // Kvittert sent: hopper til neste dato i rytmen etter utført-datoen
+  clock = '2027-07-01T08:00';
+  r = await kari('POST', `/api/maint/${m.id}/done`, {});
+  assert.equal(r.body.item.next_due, '2027-07-07');
 });
 
 test('vedlikehold: årlig (høst/vår) og ved behov', async () => {
