@@ -453,3 +453,17 @@ Object.assign(window.I18N.en, {
   error_invalid_interval: 'Choose how often (at least 1).', error_invalid_rules: 'Check the weather rules: temperature and number of days (1–7).', error_task_exists: 'There is already a task in the work plan.',
   error_invalid_position: 'Invalid position.', error_invalid_kind: 'Choose how the item should come up.',
 });
+
+// Prøveresultater (rapporter)
+Object.assign(window.I18N.no, {
+  sample_results: 'Prøveresultater', sample_results_sub: 'Analyserapporter fra lab (vann, jord, blad, næring)',
+  sample_results_hint: 'Rapportene fra laboratoriet legges inn her av Jørn Erik. Trykk på en rapport for å åpne den.',
+  sample_type_ph: 'F.eks. Vannprøve', sample_note_ph: 'Kort oppsummering av resultatet (valgfritt)', sample_summary: 'Oppsummering',
+  need_file: 'Velg rapporten (PDF eller bilde).', sample_report: 'Analyserapport', upload_report: 'Legg inn rapport', open_report: 'Åpne', no_sample_results: 'Ingen prøveresultater ennå.',
+});
+Object.assign(window.I18N.en, {
+  sample_results: 'Sample results', sample_results_sub: 'Analysis reports from the lab (water, soil, leaf, nutrients)',
+  sample_results_hint: 'The lab reports are added here by Jørn Erik. Tap a report to open it.',
+  sample_type_ph: 'E.g. Water sample', sample_note_ph: 'Short summary of the result (optional)', sample_summary: 'Summary',
+  need_file: 'Choose the report (PDF or image).', sample_report: 'Analysis report', upload_report: 'Add report', open_report: 'Open', no_sample_results: 'No sample results yet.',
+});

@@ -157,7 +157,7 @@
 
   // ---------- Ramme ----------
   function layout(active, ...content) {
-    const map = { '#/timer': '#/meg', '#/fravaer': '#/meg', '#/plukk': '#/reg', '#/plantevern': '#/handbok' };
+    const map = { '#/timer': '#/meg', '#/fravaer': '#/meg', '#/plukk': '#/reg', '#/plantevern': '#/handbok', '#/prover': '#/handbok' };
     active = map[active] || active;
     const items = [
       ['#/', 'home', t('nav_home')],
@@ -976,7 +976,6 @@
       listGroup(t('grp_journals'), [
         { href: '#/sproyting', icon: 'drop', label: t('spraying') },
         { href: '#/gjodsling', icon: 'sprout', label: t('fertilizing') },
-        { href: '#/prover', icon: 'flask', label: t('samples') },
       ]),
       listGroup(t('grp_report'), [
         { href: '#/skjema?kind=avvik', icon: 'alert', tone: 'berry', label: t('report_deviation'), sub: t('deviation_sub'), badge: counts.open_avvik, badgeTone: 'bad' },
@@ -1213,54 +1212,36 @@
         it.kg_per_daa && it.daa ? h('div', { class: 'muted' }, `${t('calc_kg')}: ${num(it.kg_per_daa * it.daa, 1)} kg (${num(it.daa)} daa)`) : null))));
   }
 
-  // ----- Prøver -----
+  // ----- Prøveresultater (rapporter fra lab; legges inn av Jørn/Claude) -----
   async function viewSamples() {
-    const p = qs();
-    const areaF = p.get('a') || '';
-    const data = await api('GET', `/api/samples${areaF ? '?area_id=' + areaF : ''}`);
-    const types = t('sample_types').split('|');
-    const date = h('input', { type: 'date', id: 'pdate2', value: todayStr(), max: todayStr() });
-    const type = h('select', { id: 'ptype' }, h('option', { value: '' }, t('choose')), types.map((x) => h('option', { value: x }, x)));
-    const area = areaSelect('parea');
-    const crop = h('input', { type: 'text', id: 'pcrop' });
-    const lab = h('input', { type: 'text', id: 'plab' });
-    const ref = h('input', { type: 'text', id: 'pref' });
-    const file = fileInput('pfile');
-    const note = h('textarea', { id: 'pnote', rows: 2 });
-    const valIn = {};
-    const grid = h('div', { class: 'valgrid' }, data.keys.map((k) => { valIn[k] = h('input', { type: 'text', inputmode: 'decimal', id: 'v_' + k, 'aria-label': k }); return h('label', { class: 'val' }, h('span', null, k), valIn[k]); }));
-    const btn = h('button', { class: 'huge' }, t('register'));
-    btn.addEventListener('click', busy(btn, async () => {
-      const values = {}; for (const k of data.keys) if (valIn[k].value.trim()) values[k] = valIn[k].value.trim();
-      await api('POST', '/api/samples', { date: date.value, type: type.value, area_id: area.value ? Number(area.value) : null, crop: crop.value, lab: lab.value, ref: ref.value, file_id: file.get(), values, note: note.value });
-      toast(t('saved')); render();
-    }));
-    // Utvikling for EC og pH (siste målinger) som små søyler
-    const series = (key) => data.samples.filter((s) => s.values[key] != null).slice(0, 20).reverse();
-    const spark = (key) => {
-      const list = series(key); if (list.length < 2) return null;
-      const max = Math.max(...list.map((s) => s.values[key]));
-      return h('div', { class: 'card' }, h('h3', null, `${key} – ${S.lang === 'en' ? 'latest' : 'siste'} ${list.length}`), h('div', { class: 'spark' }, list.map((s) => {
-        const b = h('div', { class: 'sbar', title: `${fmtD(s.date)}: ${s.values[key]}` }); b.style.height = `${Math.max(4, (s.values[key] / max) * 100)}%`;
-        return h('div', { class: 'scol' }, b, h('span', { class: 'small' }, num(s.values[key], 2)));
-      })));
-    };
-    const filt = areaSelect('pfilter', areaF); filt.addEventListener('change', () => go(`#/prover${filt.value ? '?a=' + filt.value : ''}`));
-    filt.options[0].textContent = t('all');
-    return layout('#/reg', backLink('#/reg', t('reg_title')), h('h1', null, t('samples')),
-      h('div', { class: 'card' },
-        h('div', { class: 'grid2' }, field('pdate2', t('date'), date), field('ptype', t('sample_type'), type)),
-        h('div', { class: 'grid2' }, field('parea', t('area'), area), field('pcrop', t('crop'), crop)),
-        h('div', { class: 'grid2' }, field('plab', t('lab'), lab), field('pref', t('ref'), ref)),
-        h('div', { class: 'field' }, h('label', null, t('report_file')), file.el),
-        h('div', { class: 'field' }, h('label', null, t('values')), grid),
-        field('pnote', t('note'), note), btn),
-      h('div', { class: 'card' }, field('pfilter', t('area'), filt)),
-      spark('EC'), spark('pH'),
-      h('div', { class: 'card' }, h('h2', null, t('recent')), data.samples.length ? h('ul', { class: 'list' }, data.samples.slice(0, 40).map((s) => h('li', null,
-        h('div', { class: 'spread' }, h('strong', null, `${fmtD(s.date)} · ${s.type}`), s.file_id ? h('a', { href: `/api/files/${s.file_id}`, target: '_blank', rel: 'noopener', 'aria-label': t('report_file') }, icon('file')) : null),
-        h('div', { class: 'small' }, Object.entries(s.values).map(([k, v]) => `${k} ${num(v, 2)}`).join(' · ')),
-        h('div', { class: 'small muted' }, [s.area_name, s.lab, s.source && s.source !== 'manuell' ? t('from_checklist') : null, s.user_name].filter(Boolean).join(' · '))))) : h('p', { class: 'muted' }, t('no_entries'))));
+    const data = await api('GET', '/api/samples');
+    let addBox = null;
+    if (isAdmin()) {
+      const date = h('input', { type: 'date', id: 'pdate2', value: todayStr(), max: todayStr() });
+      const type = h('input', { id: 'ptype', list: 'ptypes', placeholder: t('sample_type_ph') });
+      const dl = h('datalist', { id: 'ptypes' }, t('sample_types').split('|').map((x) => h('option', { value: x })));
+      const area = areaSelect('parea');
+      const lab = h('input', { type: 'text', id: 'plab' });
+      const file = fileInput('pfile');
+      const note = h('textarea', { id: 'pnote', rows: 2, placeholder: t('sample_note_ph') });
+      const btn = h('button', null, t('save'));
+      btn.addEventListener('click', busy(btn, async () => {
+        if (!file.get()) { toast(t('need_file'), true); return; }
+        await api('POST', '/api/samples', { date: date.value, type: type.value || t('sample_report'), area_id: area.value ? Number(area.value) : null, lab: lab.value, file_id: file.get(), values: {}, note: note.value });
+        toast(t('saved')); render();
+      }));
+      addBox = h('details', { class: 'card' }, h('summary', null, h('strong', null, '+ ', t('upload_report'))),
+        h('div', { class: 'grid2' }, field('pdate2', t('date'), date), field('ptype', t('sample_type'), type)), dl,
+        h('div', { class: 'grid2' }, field('parea', t('area'), area), field('plab', t('lab'), lab)),
+        h('div', { class: 'field' }, h('label', null, t('report_file')), file.el), field('pnote', t('sample_summary'), note), btn);
+    }
+    return layout('#/handbok', backLink('#/handbok', t('handbook')), h('h1', null, t('sample_results')),
+      h('p', { class: 'small muted' }, t('sample_results_hint')), addBox,
+      h('div', { class: 'card' }, data.samples.length ? h('ul', { class: 'list' }, data.samples.slice(0, 60).map((s) => h('li', null,
+        h('div', { class: 'spread' }, h('strong', null, `${fmtD(s.date)} · ${s.type}`), s.file_id ? h('a', { href: `/api/files/${s.file_id}`, target: '_blank', rel: 'noopener', class: 'btn secondary small' }, icon('file'), ' ', t('open_report')) : null),
+        Object.keys(s.values || {}).length ? h('div', { class: 'small' }, Object.entries(s.values).map(([k, v]) => `${k} ${num(v, 2)}`).join(' · ')) : null,
+        s.note ? h('div', { class: 'small' }, s.note) : null,
+        h('div', { class: 'small muted' }, [s.area_name, s.lab].filter(Boolean).join(' · '))))) : h('p', { class: 'muted' }, t('no_sample_results'))));
   }
 
   // ----- Admin: skjemaer -----
@@ -1953,7 +1934,6 @@
       [t('responsible'), m.responsible_name || t('not_set')],
       m.external ? [t('done_by_external'), [m.vendor, m.vendor_contact].filter(Boolean).join(' · ') || t('yes')] : null,
       m.area_name || m.location_text ? [t('where'), m.area_name || m.location_text] : null,
-      m.estimate_hours ? [t('estimate'), `${num(m.estimate_hours)} ${HU()}`] : null,
     ].filter(Boolean);
     // Kvitter utført
     const note = h('textarea', { id: 'mn', rows: 2, placeholder: t('maint_note_ph') });
@@ -2021,7 +2001,6 @@
     const vcont = h('input', { id: 'me_vc', value: m.vendor_contact || '', placeholder: t('vendor_contact_ph') });
     const extBox = h('div', { class: 'grid2' + (m.external ? '' : ' hidden') }, field('me_v', t('vendor'), vendor), field('me_vc', t('vendor_contact'), vcont));
     ext.addEventListener('change', () => extBox.classList.toggle('hidden', !ext.checked));
-    const est = h('input', { id: 'me_e', value: m.estimate_hours ?? '', inputmode: 'decimal' });
     // Når
     const kind = h('select', { id: 'me_k' }, ['yearly', 'interval', 'weather', 'none'].map((k) => h('option', { value: k }, t('mk_' + k + '_opt')))); kind.value = m.kind;
     const md = m.yearly_md || '10-01';
@@ -2065,7 +2044,7 @@
       if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
       const other = area.value === 'other';
       const body = { title: title.value, description: desc.value, company: comp.value, area_id: area.value && !other ? Number(area.value) : null, location_text: other ? place.value : null,
-        responsible_id: resp.value ? Number(resp.value) : null, external: ext.checked, vendor: vendor.value, vendor_contact: vcont.value, estimate_hours: est.value.trim() === '' ? null : Number(est.value.replace(',', '.')),
+        responsible_id: resp.value ? Number(resp.value) : null, external: ext.checked, vendor: vendor.value, vendor_contact: vcont.value,
         kind: kind.value, lead_days: Number(lead.value) || 0, active: act.checked, photo_ids: ph.get() };
       if (kind.value === 'yearly') body.yearly_md = `${ymon.value}-${pad(Math.min(31, Math.max(1, Number(yday.value) || 1)))}`;
       if (kind.value === 'interval') Object.assign(body, { every_n: Number(en.value), every_unit: eu.value, next_due: nd.value });
@@ -2077,7 +2056,7 @@
       h('div', { class: 'card' }, field('me_t', t('what_needs_doing'), title), field('me_d', t('description'), desc, t('maint_desc_hint')), h('div', { class: 'field' }, h('label', null, t('photos')), ph.el)),
       h('div', { class: 'card' }, h('h2', null, t('when')), field('me_k', t('maint_kind'), kind), paneBox, leadWrap),
       h('div', { class: 'card' }, h('h2', null, t('who')), field('me_r', t('responsible'), resp, t('responsible_hint')),
-        h('label', { class: 'check' }, ext, t('done_by_external')), extBox, field('me_e', t('estimate_h'), est)),
+        h('label', { class: 'check' }, ext, t('done_by_external')), extBox),
       h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('me_c', t('company'), comp), field('me_a', t('where'), area)), placeWrap,
         h('label', { class: 'check' }, act, t('active'))),
       save);
@@ -2129,7 +2108,7 @@
       h('div', { class: 'searchbox' }, icon('search'), search),
       !cur && !q ? listGroup(null, [
         { href: '#/skjema?kind=opplaering', icon: 'medal', tone: 'sky', label: t('training'), sub: t('training_sub') },
-        { href: '#/plantevern', icon: 'shield', tone: 'pollen', label: t('products'), sub: t('products_sub') },
+        { href: '#/prover', icon: 'flask', tone: 'pollen', label: t('sample_results'), sub: t('sample_results_sub') },
       ]) : null,
       folders.length ? listGroup(cur ? t('hb_folders') : t('hb_contents'), folders.map((f) => ({ href: href(f), icon: 'folder', tone: 'sky', label: hbTitle(f), sub: `${nodes.filter((x) => x.parent_id === f.id).length} ${t('hb_items')}` }))) : null,
       items.length ? h('section', { class: 'lg' }, h('ul', { class: 'lg-box hblist' }, items.map(itemRow))) : null,
@@ -2202,7 +2181,6 @@
       opts.showDate && task.date ? `${dayNames()[(parse(task.date).getDay() + 6) % 7]} ${shortD(task.date)}` : null,
       opts.showDate && task.week && !task.date ? t('whole_week') : null,
       task.assignees.length ? task.assignees.map((a) => a.name.split(' ')[0]).join(', ') : t('free_task'),
-      task.estimate_hours ? `${t('estimate')} ${num(task.estimate_hours)} ${HU()}` : null,
       task.logged_hours ? `${t('logged')} ${num(task.logged_hours)} ${HU()}${task.logged_days > 1 ? ` / ${task.logged_days} ${t('days_short')}` : ''}` : null,
     ].filter(Boolean).join(' · ');
     const timeBtns = (mine || free) && !done && opts.time ? h('div', { class: 'row timebtns' }, [1, 2, 4].map((hrs) => {
@@ -2307,7 +2285,6 @@
     const when = h('select', { id: 'tw' }, h('option', { value: 'week' }, `${t('whole_week')} (${t('week')} ${wkNum(w.week)})`), w.dates.map((d, i) => h('option', { value: d }, `${days[i]} ${shortD(d)}`)));
     if (existing) { if (existing.date) { if (![...when.options].some((o) => o.value === existing.date)) when.append(h('option', { value: existing.date }, shortD(existing.date))); when.value = existing.date; } else when.value = 'week'; }
     else if (p.get('date')) when.value = p.get('date');
-    const est = h('input', { id: 'te', type: 'text', inputmode: 'decimal', value: existing && existing.estimate_hours != null ? existing.estimate_hours : '', placeholder: t('hours_short') });
     const notes = h('textarea', { id: 'tn', rows: 2 }); notes.value = existing ? existing.notes || '' : (winter ? winter.description || '' : '');
     const picked = new Set(existing ? existing.assignees.map((a) => a.user_id) : []);
     const working = (uidv) => { const r = w.shifts.find((s) => s.user_id === uidv); return r ? r.days.some((s) => s && !s.off) : false; };
@@ -2321,7 +2298,7 @@
     const repeat = h('select', { id: 'tr' }, h('option', { value: '' }, t('no_repeat')), h('option', { value: '1' }, t('every_week')), h('option', { value: '2' }, t('every_2_weeks')));
     const save = h('button', null, t('save'));
     save.addEventListener('click', busy(save, async () => {
-      const b = { title: title.value, notes: notes.value, estimate_hours: est.value, user_ids: [...picked], handbook_id: hbSel.value ? Number(hbSel.value) : null, photo_ids: photo.get() };
+      const b = { title: title.value, notes: notes.value, user_ids: [...picked], handbook_id: hbSel.value ? Number(hbSel.value) : null, photo_ids: photo.get() };
       if (when.value === 'week') b.week = w.week; else b.date = when.value;
       if (existing) await api('PATCH', `/api/tasks/${existing.id}`, b);
       else {
@@ -2334,7 +2311,7 @@
     return layout('#/plan', backLink(`#/plan?week=${w.week}`, t('work_plan')), h('h1', null, existing ? t('edit_task') : t('new_task')),
       winter ? h('div', { class: 'notice' }, t('from_winter_list')) : null,
       h('div', { class: 'card' }, dl, field('tt', t('task'), title),
-        h('div', { class: 'grid2' }, field('tw', t('when'), when), field('te', t('estimate_hours'), est)),
+        field('tw', t('when'), when),
         h('div', { class: 'field' }, h('label', null, t('who')), h('div', { class: 'small muted' }, t('who_hint')), people),
         !existing ? field('tr', t('repeat'), repeat) : null,
         field('th', t('link_handbook'), hbSel), field('tn', t('task_description'), notes),
@@ -2353,7 +2330,6 @@
       else if (!confirm(t('confirm_delete'))) return;
       await api('DELETE', `/api/tasks/${task.id}${series ? '?series=1' : ''}`); go(`#/plan?week=${wk}`);
     }));
-    const over = task.estimate_hours && task.logged_hours > task.estimate_hours;
     return layout('#/plan', backLink(`#/plan?week=${wk}`, t('work_plan')),
       h('h1', null, task.title, task.done_at ? h('span', { class: 'badge ok' }, ' ✓') : null),
       h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
@@ -2375,7 +2351,7 @@
           return h('div', { class: 'row' }, h('label', { for: 'taskph', class: 'btn secondary small' }, icon('image'), ' ', t('add_photo')), st, inp);
         })()),
       h('div', { class: 'card' }, h('h2', null, t('time_logged')),
-        h('p', { class: over ? 'notice error' : '' }, `${num(task.logged_hours)} ${HU()} ${t('over')} ${task.logged_days} ${t('days_short')}`, task.estimate_hours ? ` · ${t('estimate')} ${num(task.estimate_hours)} ${HU()}` : ''),
+        h('p', null, `${num(task.logged_hours)} ${HU()} ${t('over')} ${task.logged_days} ${t('days_short')}`),
         task.time.length ? h('ul', { class: 'list' }, task.time.map((x) => h('li', { class: 'spread' }, h('span', null, `${fmtD(x.date)} · ${x.name}`), h('span', null, `${num(x.hours)} ${HU()}`)))) : h('p', { class: 'muted small' }, t('no_entries')),
         (() => { const b = h('button', { class: 'ghost small' }, t('undo_last_time')); b.addEventListener('click', busy(b, async () => { await api('DELETE', `/api/tasks/${task.id}/time`); render(); })); return b; })()),
       h('div', { class: 'row' }, admin ? h('a', { href: `#/plan/ny?id=${task.id}&week=${wk}`, class: 'btn secondary' }, t('edit')) : null, del));

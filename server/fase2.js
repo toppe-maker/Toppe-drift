@@ -317,7 +317,7 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
       .run(date, str(b.type, 100), b.area_id ? Number(b.area_id) : null, str(b.crop, 100), str(b.lab, 100), str(b.ref, 100),
         fileExists(b.file_id) ? Number(b.file_id) : null, JSON.stringify(vals), str(b.note, 1000), ctx.user.id, 'manuell');
     return { sample: db.prepare('SELECT * FROM samples WHERE id = ?').get(r.lastInsertRowid) };
-  });
+  }, { manager: true }); // rapporter legges inn av leder; ansatte ser resultatene
   route('DELETE', '/api/samples/:id', async (ctx) => {
     const row = db.prepare('SELECT * FROM samples WHERE id = ?').get(Number(ctx.params.id));
     if (!row) throw new HttpError(404, 'not_found');
