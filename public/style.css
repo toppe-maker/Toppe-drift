@@ -374,3 +374,20 @@ button.big { width: 100%; min-height: 56px; font-size: 1.08rem; }
 .rule-row select { width: auto; flex: 1 1 160px; }
 .rule-row .ol-qty { width: 72px; }
 @media (max-width: 520px) { .facts { grid-template-columns: 1fr; gap: 0 0; } .facts dd { margin-bottom: 8px; } }
+
+/* ---------- SJA ---------- */
+.sja-steps { display: grid; gap: 12px; margin-bottom: 10px; }
+.sja-step { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); }
+.sja-step.view { background: none; border-width: 0 0 1px; border-radius: 0; padding: 10px 0; }
+.sja-step.view:last-child { border-bottom: 0; }
+.sja-step.view p { margin: 0; }
+.sja-step select { width: auto; }
+.rbadge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; background: var(--glass); white-space: nowrap; }
+.rdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.r-low { background: #d8eedd; color: #1d4a2a; }
+.r-mid { background: #fbefc4; color: #6b4e00; }
+.r-high { background: #f6cfd5; color: #8a1730; }
+.rdot.r-low { background: #3f9a59; } .rdot.r-mid { background: #d7a500; } .rdot.r-high { background: var(--berry); }
+.sja-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sja-tag { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--moss); font-size: .9rem; }
+.ok-text { color: var(--leaf); font-weight: 600; }

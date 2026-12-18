@@ -692,6 +692,7 @@ function createApp(db, opts = {}) {
   const maintHooks = {};
   require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks: maintHooks });
   require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });
+  require('./sja').register({ route, db, bad, HttpError, audit, today, f2 });
 
   // ----- Ruting -----
   async function handleApi(req, res, url) {

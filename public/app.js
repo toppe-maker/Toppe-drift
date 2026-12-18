@@ -541,6 +541,7 @@
         ['#/plan/ikke-utfort', t('overdue')],
         ['#/vinter', t('winter_list'), badge(c.winter_suggestions)],
         ['#/vedlikehold', t('maintenance')],
+        ['#/sja', t('sja')],
         isAdmin() ? ['#/plan/maler', t('templates')] : null,
       ]),
       ...sec(t('reg_title'), [
@@ -980,6 +981,7 @@
       listGroup(t('grp_report'), [
         { href: '#/skjema?kind=avvik', icon: 'alert', tone: 'berry', label: t('report_deviation'), sub: t('deviation_sub'), badge: counts.open_avvik, badgeTone: 'bad' },
         { href: '#/vinter', icon: 'snow', tone: 'sky', label: t('suggest_winter'), sub: t('suggest_winter_sub'), badge: counts.winter_suggestions },
+        { href: '#/sja', icon: 'shield', tone: 'pollen', label: t('sja'), sub: t('sja_sub') },
       ]),
       listGroup(null, [{ href: '#/mine', icon: 'inbox', tone: 'stone', label: t('my_submissions') }]));
   }
@@ -1978,7 +1980,8 @@
         field('mn', t('comment'), note), m.external ? field('mv', t('vendor_used'), vendor) : null, h('div', { class: 'field' }, h('label', null, t('add_photo')), ph.el), done) : null,
       m.kind === 'weather' ? h('div', { class: 'card' }, h('h2', null, t('forecast_toppe')), weatherStrip(weather, todayStr())) : null,
       h('div', { class: 'card' }, h('h2', null, t('history')), m.log.length ? h('ul', { class: 'list' }, m.log.map(logRow)) : h('p', { class: 'muted small' }, t('no_entries'))),
-      admin ? h('div', { class: 'row wrap' }, h('a', { href: `#/vedlikehold/ny?id=${m.id}`, class: 'btn secondary' }, t('edit')), taskBtn, del) : null);
+      h('div', { class: 'row wrap' }, h('a', { href: `#/sja/ny?maint=${m.id}`, class: 'btn secondary' }, icon('shield'), ' ', t('sja_make')),
+        admin ? h('a', { href: `#/vedlikehold/ny?id=${m.id}`, class: 'btn secondary' }, t('edit')) : null, admin ? taskBtn : null, admin ? del : null));
   }
 
   async function viewMaintEdit() {
@@ -2060,6 +2063,178 @@
       h('div', { class: 'card' }, h('div', { class: 'grid2' }, field('me_c', t('company'), comp), field('me_a', t('where'), area)), placeWrap,
         h('label', { class: 'check' }, act, t('active'))),
       save);
+  }
+
+  // ---------- SJA – sikker jobbanalyse ----------
+  const SJA_ST = { utkast: 'warn', godkjent: 'ok', avsluttet: '' };
+  const sjaBadge = (s) => h('span', { class: 'badge ' + (SJA_ST[s.status] || '') }, t('sja_st_' + s.status));
+  const riskOf = (x) => (x.prob && x.cons ? x.prob * x.cons : null);
+  const riskCls = (r) => (r == null ? '' : r <= 2 ? 'r-low' : r <= 4 ? 'r-mid' : 'r-high');
+  const riskTxt = (r) => (r == null ? '–' : `${r} · ${t(r <= 2 ? 'risk_low' : r <= 4 ? 'risk_mid' : 'risk_high')}`);
+  const pname = (id) => (S.meta.people.find((p) => p.id === id) || {}).name || '';
+
+  async function viewSjaList() {
+    const [d, tp] = await Promise.all([api('GET', '/api/sja'), api('GET', '/api/sja?templates=1')]);
+    const row = (s) => h('li', null, h('a', { href: `#/sja/vis?id=${s.id}`, class: 'spread plain' },
+      h('span', null, h('strong', null, s.title), h('br'), h('span', { class: 'small muted' }, [s.date ? fmtD(s.date) : null, s.place, s.leader_name, s.signatures.length ? `${s.signatures.length} ${t('sja_signed_n')}` : null].filter(Boolean).join(' · '))),
+      h('span', { class: 'row nowrap' }, s.max_risk ? h('span', { class: 'rdot ' + riskCls(s.max_risk), title: riskTxt(s.max_risk) }) : null, sjaBadge(s), h('span', { 'aria-hidden': 'true' }, '›'))));
+    const open = d.items.filter((s) => s.status !== 'avsluttet'), done = d.items.filter((s) => s.status === 'avsluttet');
+    return layout('#/reg', backLink('#/reg', t('reg_title')), h('h1', null, t('sja')),
+      h('p', { class: 'small muted' }, t('sja_intro')),
+      h('div', { class: 'row wrap' }, h('a', { href: '#/sja/ny', class: 'btn' }, '+ ', t('sja_new'))),
+      tp.items.length ? h('div', { class: 'card' }, h('h2', null, t('sja_from_template')), h('p', { class: 'small muted' }, t('sja_template_hint')),
+        h('div', { class: 'choices' }, tp.items.map((x) => h('a', { href: `#/sja/ny?mal=${x.id}`, class: 'choice' }, x.title))),
+        isAdmin() ? h('ul', { class: 'list small' }, tp.items.map((x) => h('li', null, h('a', { href: `#/sja/ny?id=${x.id}` }, t('edit'), ': ', x.title)))) : null) : null,
+      h('div', { class: 'card' }, h('h2', null, t('sja_ongoing')), open.length ? h('ul', { class: 'list' }, open.map(row)) : h('p', { class: 'muted small' }, t('sja_none'))),
+      done.length ? h('div', { class: 'card' }, h('h2', null, t('sja_done')), h('ul', { class: 'list' }, done.slice(0, 40).map(row))) : null,
+      isAdmin() ? h('p', null, h('a', { href: '#/sja/ny?mal=new' }, '+ ', t('sja_new_template'))) : null);
+  }
+
+  async function viewSjaEdit() {
+    const q = qs();
+    const id = Number(q.get('id')) || null, mal = q.get('mal'), taskId = Number(q.get('task')) || null, maintId = Number(q.get('maint')) || null;
+    const asTemplate = mal === 'new';
+    let base = { title: '', date: todayStr(), place: '', company: hasBaergen() && !S.user.companies.includes('toppe') ? 'baergen' : 'toppe', leader_id: S.user.id, participants: [], hazards: [], ppe: [], steps: [], is_template: asTemplate ? 1 : 0 };
+    let meta = null;
+    if (id) { const r = await api('GET', `/api/sja/${id}`); base = r.item; meta = r; }
+    else if (mal && !asTemplate) { const r = (await api('GET', `/api/sja/${mal}`)).item; Object.assign(base, { title: r.title, place: r.place, company: r.company, description: r.description, hazards: r.hazards, hazard_other: r.hazard_other, ppe: r.ppe, ppe_other: r.ppe_other, steps: r.steps, emergency: r.emergency }); }
+    if (taskId && !id) { try { const tk = (await api('GET', `/api/tasks/${taskId}`)).task; base.title = base.title || tk.title; base.task_id = taskId; base.participants = tk.assignees.map((a) => a.user_id).filter((x) => x !== S.user.id); } catch (e) { /* oppgaven finnes ikke */ } }
+    if (maintId && !id) { try { const m = (await api('GET', `/api/maint/${maintId}`)).item; base.title = base.title || m.title; base.maint_id = maintId; base.description = base.description || m.description; if (m.external && m.vendor) base.external_participants = m.vendor; } catch (e) { /* */ } }
+    const tpl = !!base.is_template;
+    const title = h('input', { id: 'sj_t', value: base.title || '', placeholder: t('sja_title_ph') });
+    const date = h('input', { id: 'sj_d', type: 'date', value: base.date || todayStr() });
+    const place = h('input', { id: 'sj_p', value: base.place || '' });
+    const comp = h('select', { id: 'sj_c' }, h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen AS')); comp.value = base.company;
+    const desc = h('textarea', { id: 'sj_desc', rows: 3, placeholder: t('sja_desc_ph') }, base.description || '');
+    const leader = h('select', { id: 'sj_l' }, S.meta.people.map((p) => h('option', { value: p.id }, p.name))); leader.value = base.leader_id || S.user.id;
+    const picked = new Set(base.participants || []);
+    const people = h('div', { class: 'choices' });
+    const drawPeople = () => people.replaceChildren(...S.meta.people.filter((u) => String(u.id) !== leader.value).map((u) => h('button', { type: 'button', class: 'choice' + (picked.has(u.id) ? ' selected' : ''), onclick: () => { picked.has(u.id) ? picked.delete(u.id) : picked.add(u.id); drawPeople(); } }, (picked.has(u.id) ? '✓ ' : '') + u.name)));
+    leader.addEventListener('change', drawPeople); drawPeople();
+    const ext = h('input', { id: 'sj_x', value: base.external_participants || '', placeholder: t('sja_external_ph') });
+    const checks = (keys, sel, prefix) => { const set = new Set(sel); const box = h('div', { class: 'choices' });
+      const draw = () => box.replaceChildren(...keys.map((k) => h('button', { type: 'button', class: 'choice' + (set.has(k) ? ' selected' : ''), onclick: () => { set.has(k) ? set.delete(k) : set.add(k); draw(); } }, (set.has(k) ? '✓ ' : '') + t(prefix + k))));
+      draw(); return { el: box, get: () => keys.filter((k) => set.has(k)) }; };
+    const HZ = ['hoyde', 'glass', 'loft', 'kjemi', 'maskin', 'kjoretoy', 'el', 'varme', 'trangt', 'stoy', 'vaer', 'alene', 'trafikk', 'vann', 'annet'];
+    const PP = ['hjelm', 'briller', 'horsel', 'hansker', 'sko', 'synlig', 'fall', 'andedrett', 'kjemidrakt', 'skjerm'];
+    const hz = checks(HZ, base.hazards || [], 'hz_'), pp = checks(PP, base.ppe || [], 'ppe_');
+    const hzO = h('input', { id: 'sj_ho', value: base.hazard_other || '', placeholder: t('sja_other_ph') });
+    const ppO = h('input', { id: 'sj_po', value: base.ppe_other || '', placeholder: t('sja_other_ph') });
+    // Arbeidssteg
+    const stepsBox = h('div', { class: 'sja-steps' });
+    const lvlSel = (v, label) => { const s = h('select', { 'aria-label': label }, h('option', { value: '' }, '–'), [1, 2, 3].map((n) => h('option', { value: n }, `${n} ${t('lvl_' + n)}`))); s.value = v || ''; return s; };
+    const renum = () => [...stepsBox.children].forEach((c, i) => { c.querySelector('.sn').textContent = `${t('sja_step')} ${i + 1}`; });
+    const addStep = (x = {}) => {
+      const st = h('input', { value: x.step || '', placeholder: t('sja_step_ph'), 'aria-label': t('sja_step') });
+      const hzd = h('textarea', { rows: 2, placeholder: t('sja_hazard_ph'), 'aria-label': t('sja_hazard') }, x.hazard || '');
+      const pr = lvlSel(x.prob, t('probability')), co = lvlSel(x.cons, t('consequence'));
+      const rk = h('span', { class: 'rbadge' });
+      const upd = () => { const r = riskOf({ prob: Number(pr.value), cons: Number(co.value) }); rk.className = 'rbadge ' + riskCls(r); rk.textContent = riskTxt(r); };
+      pr.addEventListener('change', upd); co.addEventListener('change', upd); upd();
+      const me = h('textarea', { rows: 2, placeholder: t('sja_measures_ph'), 'aria-label': t('sja_measures') }, x.measures || '');
+      const rs = h('input', { value: x.responsible || '', placeholder: t('responsible'), 'aria-label': t('responsible') });
+      const rm = h('button', { type: 'button', class: 'ghost small' }, t('remove'));
+      const card = h('div', { class: 'sja-step' }, h('div', { class: 'spread' }, h('strong', { class: 'sn' }), rm), st, hzd,
+        h('div', { class: 'row wrap' }, h('label', { class: 'small' }, t('probability'), ' ', pr), h('label', { class: 'small' }, t('consequence'), ' ', co), rk), me, rs);
+      card._get = () => ({ step: st.value, hazard: hzd.value, prob: pr.value ? Number(pr.value) : null, cons: co.value ? Number(co.value) : null, measures: me.value, responsible: rs.value });
+      rm.addEventListener('click', () => { card.remove(); renum(); });
+      stepsBox.append(card); renum();
+    };
+    (base.steps && base.steps.length ? base.steps : [{}]).forEach(addStep);
+    const addS = h('button', { type: 'button', class: 'secondary' }, '+ ', t('sja_add_step'));
+    addS.addEventListener('click', () => { addStep(); stepsBox.lastChild.querySelector('input').focus(); });
+    const emerg = h('textarea', { id: 'sj_e', rows: 3, placeholder: t('sja_emergency_ph') }, base.emergency || '');
+    const concl = h('select', { id: 'sj_k' }, h('option', { value: '' }, t('choose')), ['ja', 'ja_tiltak', 'nei'].map((k) => h('option', { value: k }, t('sja_c_' + k)))); concl.value = base.conclusion || '';
+    const save = h('button', { class: 'big' }, tpl ? t('sja_save_template') : t('sja_save'));
+    save.addEventListener('click', busy(save, async () => {
+      if (!title.value.trim()) { title.focus(); toast(t('required'), true); return; }
+      const body = { title: title.value, place: place.value, company: comp.value, description: desc.value, hazards: hz.get(), hazard_other: hzO.value, ppe: pp.get(), ppe_other: ppO.value,
+        steps: [...stepsBox.children].map((c) => c._get()), emergency: emerg.value };
+      if (!tpl) Object.assign(body, { date: date.value, leader_id: Number(leader.value), participants: [...picked].filter((x) => String(x) !== leader.value), external_participants: ext.value, conclusion: concl.value || null, task_id: base.task_id || null, maint_id: base.maint_id || null });
+      else body.is_template = true;
+      const r = id ? await api('PATCH', `/api/sja/${id}`, body) : await api('POST', '/api/sja', body);
+      toast(r.signatures_reset ? t('sja_sig_reset') : t('saved'));
+      go(tpl ? '#/sja' : `#/sja/vis?id=${r.item.id}`);
+    }));
+    let del = null;
+    if (id && (isAdmin() || (base.created_by === S.user.id && base.status === 'utkast' && !tpl))) {
+      del = h('button', { class: 'ghost' }, t('remove'));
+      del.addEventListener('click', busy(del, async () => { if (!confirm(t('sja_delete_confirm'))) return; await api('DELETE', `/api/sja/${id}`); go('#/sja'); }));
+    }
+    return layout('#/reg', backLink(id && !tpl ? `#/sja/vis?id=${id}` : '#/sja', t('sja')), h('h1', null, tpl ? t('sja_template') : id ? t('sja_edit') : t('sja_new')),
+      meta && meta.item.signatures.length ? h('div', { class: 'notice' }, t('sja_edit_resets')) : null,
+      h('div', { class: 'card' }, h('h2', null, t('sja_job')), field('sj_t', t('sja_what_job'), title),
+        tpl ? null : h('div', { class: 'grid2' }, field('sj_d', t('date'), date), field('sj_p', t('where'), place)),
+        tpl ? field('sj_p', t('where'), place) : null, field('sj_c', t('company'), comp), field('sj_desc', t('description'), desc)),
+      tpl ? null : h('div', { class: 'card' }, h('h2', null, t('sja_who')), field('sj_l', t('sja_leader'), leader, t('sja_leader_hint')),
+        h('div', { class: 'field' }, h('label', null, t('sja_participants')), people), field('sj_x', t('sja_external'), ext)),
+      h('div', { class: 'card' }, h('h2', null, t('sja_hazards')), h('p', { class: 'small muted' }, t('sja_hazards_hint')), hz.el, field('sj_ho', t('sja_other_hazard'), hzO)),
+      h('div', { class: 'card' }, h('h2', null, t('sja_steps')), h('p', { class: 'small muted' }, t('sja_steps_hint')), stepsBox, addS),
+      h('div', { class: 'card' }, h('h2', null, t('sja_ppe')), pp.el, field('sj_po', t('sja_other_ppe'), ppO)),
+      h('div', { class: 'card' }, h('h2', null, t('sja_emergency')), field('sj_e', t('sja_emergency_q'), emerg)),
+      tpl ? null : h('div', { class: 'card' }, h('h2', null, t('sja_conclusion')), field('sj_k', t('sja_conclusion_q'), concl)),
+      save, del ? h('div', { class: 'row' }, del) : null);
+  }
+
+  async function viewSja() {
+    const id = Number(qs().get('id'));
+    const { item: s, can_edit } = await api('GET', `/api/sja/${id}`);
+    const isLeader = s.leader_id === S.user.id;
+    const signed = new Set(s.signatures.map((x) => x.user_id));
+    const needed = [s.leader_id, ...s.participants].filter(Boolean);
+    const missing = needed.filter((u) => !signed.has(u));
+    const facts = [[t('date'), s.date ? fmtD(s.date) : ''], [t('where'), s.place], [t('sja_leader'), s.leader_name],
+      [t('sja_participants'), [...s.participant_names, s.external_participants].filter(Boolean).join(', ')]].filter(([, v]) => v);
+    const tags = (keys, prefix, other) => [...keys.map((k) => h('span', { class: 'sja-tag' }, t(prefix + k))), other ? h('span', { class: 'sja-tag' }, other) : null];
+    const acts = [];
+    // Signer
+    let signBox = null;
+    if (s.status !== 'avsluttet' && !s.is_template) {
+      const pad = signaturePad('sjsig');
+      const sb = h('button', null, signed.has(S.user.id) ? t('sja_sign_again') : t('sja_sign'));
+      sb.addEventListener('click', busy(sb, async () => { const sig = pad.get(); if (!sig) { toast(t('sign_first'), true); return; } await api('POST', `/api/sja/${s.id}/sign`, { sig }); toast(t('saved')); render(); }));
+      signBox = h('div', { class: 'card' }, h('h2', null, t('sja_signatures')),
+        h('p', { class: 'small muted' }, t('sja_sign_hint')),
+        s.signatures.length ? h('ul', { class: 'list' }, s.signatures.map((x) => h('li', { class: 'spread' }, h('span', null, '✓ ', x.name), h('span', { class: 'small muted' }, fmtDT(x.at))))) : null,
+        missing.length ? h('p', { class: 'small' }, t('sja_missing_sig'), ': ', missing.map(pname).join(', ')) : h('p', { class: 'small ok-text' }, t('sja_all_signed')),
+        s.status === 'utkast' || !signed.has(S.user.id) ? [pad.el, sb] : null);
+    }
+    if (s.status === 'utkast' && (isLeader || isAdmin())) {
+      const ab = h('button', { class: 'big' }, t('sja_approve'));
+      ab.addEventListener('click', busy(ab, async () => { await api('POST', `/api/sja/${s.id}/approve`, {}); toast(t('sja_approved')); render(); }));
+      acts.push(h('div', { class: 'card' }, h('h2', null, t('sja_approve_h')), h('p', { class: 'small muted' }, t('sja_approve_hint')), ab));
+    }
+    if (s.status === 'godkjent' && can_edit) {
+      const note = h('textarea', { id: 'sj_after', rows: 3, placeholder: t('sja_after_ph') });
+      const cb = h('button', null, t('sja_close'));
+      cb.addEventListener('click', busy(cb, async () => { await api('POST', `/api/sja/${s.id}/close`, { after_note: note.value }); toast(t('saved')); render(); }));
+      acts.push(h('div', { class: 'card' }, h('h2', null, t('sja_after_h')), field('sj_after', t('sja_after_q'), note), cb));
+    }
+    let tplBtn = null;
+    if (isAdmin()) {
+      tplBtn = h('button', { class: 'secondary' }, t('sja_make_template'));
+      tplBtn.addEventListener('click', busy(tplBtn, async () => { await api('POST', `/api/sja/${s.id}/template`, { title: s.title }); toast(t('saved')); go('#/sja'); }));
+    }
+    return layout('#/reg', backLink('#/sja', t('sja')),
+      h('div', { class: 'spread' }, h('h1', null, s.title), sjaBadge(s)),
+      s.status === 'utkast' && s.conclusion === 'nei' ? h('div', { class: 'notice error' }, t('sja_stop_notice')) : null,
+      s.status === 'godkjent' ? h('div', { class: 'notice ok' }, t('sja_approved_by', { name: s.approved_by_name || '', when: fmtDT(s.approved_at) })) : null,
+      h('div', { class: 'card' }, h('dl', { class: 'facts' }, facts.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])), s.description ? h('p', null, s.description) : null,
+        s.task_id ? h('p', { class: 'small' }, h('a', { href: `#/oppgave?id=${s.task_id}` }, t('open_task'))) : null,
+        s.maint_id ? h('p', { class: 'small' }, h('a', { href: `#/vedlikehold/vis?id=${s.maint_id}` }, t('open_maint'))) : null),
+      h('div', { class: 'card' }, h('h2', null, t('sja_hazards')), h('div', { class: 'sja-tags' }, tags(s.hazards, 'hz_', s.hazard_other)), !s.hazards.length && !s.hazard_other ? h('p', { class: 'muted small' }, '–') : null),
+      h('div', { class: 'card' }, h('h2', null, t('sja_steps')), s.steps.length ? s.steps.map((x, i) => h('div', { class: 'sja-step view' },
+        h('div', { class: 'spread' }, h('strong', null, `${i + 1}. ${x.step || ''}`), h('span', { class: 'rbadge ' + riskCls(riskOf(x)) }, riskTxt(riskOf(x)))),
+        x.hazard ? h('p', { class: 'small' }, h('b', null, t('sja_hazard'), ': '), x.hazard) : null,
+        x.measures ? h('p', { class: 'small' }, h('b', null, t('sja_measures'), ': '), x.measures) : null,
+        x.responsible ? h('p', { class: 'small muted' }, t('responsible'), ': ', x.responsible) : null)) : h('p', { class: 'muted small' }, t('sja_no_steps'))),
+      h('div', { class: 'card' }, h('h2', null, t('sja_ppe')), h('div', { class: 'sja-tags' }, tags(s.ppe, 'ppe_', s.ppe_other)), !s.ppe.length && !s.ppe_other ? h('p', { class: 'muted small' }, '–') : null),
+      s.emergency ? h('div', { class: 'card' }, h('h2', null, t('sja_emergency')), h('p', { class: 'hbpage' }, s.emergency)) : null,
+      h('div', { class: 'card' }, h('h2', null, t('sja_conclusion')), h('p', null, s.conclusion ? t('sja_c_' + s.conclusion) : t('sja_no_conclusion'))),
+      signBox, ...acts,
+      s.status === 'avsluttet' ? h('div', { class: 'card' }, h('h2', null, t('sja_after_h')), h('p', null, s.after_note || '–'), h('p', { class: 'small muted' }, `${s.closed_by_name || ''} · ${fmtDT(s.closed_at)}`)) : null,
+      h('div', { class: 'row wrap' }, can_edit && (s.status === 'utkast' || isAdmin()) ? h('a', { href: `#/sja/ny?id=${s.id}`, class: 'btn secondary' }, t('edit')) : null,
+        h('a', { href: `/api/sja/${s.id}/print`, target: '_blank', rel: 'noopener', class: 'btn secondary' }, t('sja_print')), tplBtn));
   }
 
   // ---------- Håndbok ----------
@@ -2335,7 +2510,8 @@
       h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
         task.notes ? h('p', { class: 'hbpage' }, task.notes) : null,
         task.series_id ? h('p', { class: 'small muted' }, t('repeating_task')) : null,
-        task.maint_id ? h('p', null, h('a', { href: `#/vedlikehold/vis?id=${task.maint_id}` }, icon('gear'), ' ', t('open_maint'))) : null),
+        task.maint_id ? h('p', null, h('a', { href: `#/vedlikehold/vis?id=${task.maint_id}` }, icon('gear'), ' ', t('open_maint'))) : null,
+        h('p', null, h('a', { href: `#/sja/ny?task=${task.id}`, class: 'btn secondary small' }, icon('shield'), ' ', t('sja_make')))),
       h('section', { class: 'panel' }, h('h2', null, t('photos')),
         task.photo_ids.length ? h('div', { class: 'gallery' }, task.photo_ids.map((fid) => h('a', { href: `/api/files/${fid}`, target: '_blank', rel: 'noopener', title: t('open_full') }, h('img', { src: `/api/files/${fid}`, alt: '' }))))
           : h('p', { class: 'muted small' }, t('no_photos')),
@@ -2501,7 +2677,7 @@
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
-    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit,
+    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
