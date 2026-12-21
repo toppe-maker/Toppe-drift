@@ -346,6 +346,8 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
         if (no.length < 2) throw bad('invalid_options');
         const en = (Array.isArray(f.options_en) ? f.options_en : String(f.options_en || '').split('\n')).map((s) => String(s).trim()).filter(Boolean);
         out.options_no = no; out.options_en = no.map((x, j) => en[j] || x);
+        const uk = (Array.isArray(f.options_uk) ? f.options_uk : String(f.options_uk || '').split('\n')).map((x) => String(x).trim()).filter(Boolean);
+        if (uk.length) out.options_uk = no.map((x, j) => uk[j] || out.options_en[j]);
         if (Array.isArray(f.flag_options)) out.flag_options = f.flag_options.map(Number).filter((n) => n >= 0 && n < no.length);
       }
       if (f.type === 'number') {
@@ -356,6 +358,8 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
       if (f.type === 'yesno' && ['ja', 'nei'].includes(f.flag_on)) out.flag_on = f.flag_on;
       if (f.hint_no) out.hint_no = String(f.hint_no).slice(0, 300);
       if (f.hint_en) out.hint_en = String(f.hint_en).slice(0, 300);
+      if (f.label_uk) out.label_uk = String(f.label_uk).slice(0, 300);
+      if (f.hint_uk) out.hint_uk = String(f.hint_uk).slice(0, 300);
       return out;
     });
   }
@@ -377,6 +381,7 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
     return {
       kind, title_no: title.slice(0, 200), title_en: String(b.title_en ?? t.title_en ?? title).trim().slice(0, 200) || title,
       intro_no: b.intro_no === undefined ? t.intro_no ?? null : str(b.intro_no, 2000), intro_en: b.intro_en === undefined ? t.intro_en ?? null : str(b.intro_en, 2000),
+      title_uk: b.title_uk === undefined ? t.title_uk ?? null : str(b.title_uk, 200), intro_uk: b.intro_uk === undefined ? t.intro_uk ?? null : str(b.intro_uk, 2000),
       fields_json: b.fields === undefined ? t.fields_json : JSON.stringify(cleanFields(b.fields)),
       frequency: b.frequency === undefined ? t.frequency ?? null : str(b.frequency, 30), valid_months: vm,
       active: b.active === undefined ? (t.active ?? 1) : (b.active ? 1 : 0),

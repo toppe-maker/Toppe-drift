@@ -159,7 +159,7 @@ function createApp(db, opts = {}) {
 
   route('PATCH', '/api/me', async (ctx) => {
     const { lang } = ctx.body;
-    if (lang && !['no', 'en'].includes(lang)) throw bad('invalid_lang');
+    if (lang && !['no', 'en', 'uk'].includes(lang)) throw bad('invalid_lang');
     if (lang) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(lang, ctx.user.id);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id)) };
   });
@@ -453,7 +453,7 @@ function createApp(db, opts = {}) {
       if (f.phone && !f.phone_norm) throw bad('invalid_phone');
     }
     if (b.role !== undefined) { if (!['admin', 'leder', 'ansatt', 'plukker'].includes(b.role)) throw bad('invalid_role'); f.role = b.role; }
-    if (b.lang !== undefined) { if (!['no', 'en'].includes(b.lang)) throw bad('invalid_lang'); f.lang = b.lang; }
+    if (b.lang !== undefined) { if (!['no', 'en', 'uk'].includes(b.lang)) throw bad('invalid_lang'); f.lang = b.lang; }
     if (b.active !== undefined) f.active = b.active ? 1 : 0;
     if (b.companies !== undefined) {
       const list = (Array.isArray(b.companies) ? b.companies : String(b.companies).split(',')).filter((c) => ['toppe', 'baergen'].includes(c));

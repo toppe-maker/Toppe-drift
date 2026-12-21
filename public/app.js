@@ -7,7 +7,7 @@
   // ---------- Hjelpere ----------
   const t = (key, vars = {}) => {
     const dict = window.I18N[S.lang] || window.I18N.no;
-    let s = dict[key] ?? window.I18N.no[key] ?? key;
+    let s = dict[key] ?? (S.lang !== 'no' ? window.I18N.en[key] : undefined) ?? window.I18N.no[key] ?? key;
     for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
     return s;
   };
@@ -124,19 +124,20 @@
   const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const todayStr = () => localNow().slice(0, 10);
   const parse = (s) => { const [d, tm = '00:00'] = s.split('T'); const [y, m, dd] = d.split('-').map(Number); const [hh, mi] = tm.split(':').map(Number); return new Date(y, m - 1, dd, hh, mi); };
-  const fmtD = (s) => parse(s).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtD = (s) => parse(s).toLocaleDateString(LOC(), { weekday: 'short', day: 'numeric', month: 'short' });
   const fmtT = (s) => s ? s.slice(11, 16) : '';
   const hoursBetween = (a, b) => (parse(b) - parse(a)) / 36e5;
-  const num = (x, d = 1) => (x == null ? '–' : Number(x).toLocaleString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
+  const num = (x, d = 1) => (x == null ? '–' : Number(x).toLocaleString(LOC(), { maximumFractionDigits: d, minimumFractionDigits: 0 }));
   const addDays = (ds, n) => { const d = parse(ds); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const monday = (ds) => { const d = parse(ds); const w = (d.getDay() + 6) % 7; return addDays(ds, -w); };
   const isoWeek = (ds) => { const d = parse(ds); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); };
-  const HU = () => (S.lang === 'en' ? 'h' : 't'); // timer/hours
+  const LOC = () => ({ en: 'en-GB', uk: 'uk-UA' }[S.lang] || 'nb-NO');
+  const HU = () => ({ en: 'h', uk: 'год' }[S.lang] || 't'); // timer/hours
   const isMgr = () => S.user && (S.user.role === 'admin' || S.user.role === 'leder');
   const isAdmin = () => S.user && S.user.role === 'admin';
   const hasBaergen = () => S.user && (S.user.companies.includes('baergen') || isMgr());
-  const jobName = (j) => (S.lang === 'en' ? j.name_en : j.name_no);
-  const siteName = (s) => (S.lang === 'en' ? s.name_en : s.name_no);
+  const jobName = (j) => (S.lang !== 'no' ? j.name_en : j.name_no);
+  const siteName = (s) => (S.lang !== 'no' ? s.name_en : s.name_no);
   const myJobs = () => S.meta.jobs.filter((j) => j.active && (isMgr() || S.user.companies.includes(j.company)));
 
   function busy(btn, fn) {
@@ -191,11 +192,14 @@
       h('div', { class: 'field' }, h('label', { for: 'email' }, t('email_or_phone')), email),
       h('div', { class: 'field' }, h('label', { for: 'pw' }, t('password')), pw),
       btn,
-      h('p', { class: 'small muted center' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); setLang(S.lang === 'no' ? 'en' : 'no'); } }, S.lang === 'no' ? 'English' : 'Norsk')));
+      h('p', { class: 'small muted center langlinks' }, [['no', 'Norsk'], ['en', 'English'], ['uk', 'Українська']].filter(([k]) => k !== S.lang)
+        .map(([k, n], i) => [i ? ' · ' : '', h('a', { href: '#', lang: k === 'no' ? 'nb' : k, onclick: (e) => { e.preventDefault(); S.loginLangPicked = true; setLang(k); } }, n)])));
     form.addEventListener('submit', busy(btn, async () => {
       msg.replaceChildren();
       try {
         const r = await api('POST', '/api/login', { email: email.value, password: pw.value });
+        // Språk valgt på innloggingssiden lagres på profilen
+        if (S.loginLangPicked && S.lang !== r.user.lang) { r.user.lang = S.lang; api('PATCH', '/api/me', { lang: S.lang }).catch(() => {}); }
         S.user = r.user; setLang(r.user.lang, true);
         await loadMeta();
         go('#/');
@@ -277,7 +281,7 @@
     }
 
     const day = await api('GET', '/api/plan/day').catch(() => null);
-    const ld = parse(todayStr()).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { weekday: 'long', day: 'numeric', month: 'long' });
+    const ld = parse(todayStr()).toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' });
     const longDate = ld.charAt(0).toUpperCase() + ld.slice(1);
     const mine = day && day.mine;
     const others = day ? day.who.filter((w) => w.user_id !== S.user.id) : [];
@@ -310,7 +314,7 @@
 
 
   // ---------- Plukk ----------
-  const itemName = (i) => (S.lang === 'en' ? i.name_en : i.name_no);
+  const itemName = (i) => (S.lang !== 'no' ? i.name_en : i.name_no);
   const qtyText = (p) => (p.unit === 'kg' ? `${num(p.kg, 2)} ${t('kg')}` : `${p.baskets} ${t('basket_size', { g: p.basket_grams })}`);
 
   async function viewPick() {
@@ -375,8 +379,8 @@
       const del = h('button', { class: 'ghost', 'aria-label': t('delete') }, '✕');
       del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/picks/${p.id}`); render(); }));
       return h('li', { class: 'spread' },
-        h('span', null, h('strong', null, S.lang === 'en' ? p.item_en : p.item_no), h('br'),
-          h('span', { class: 'small' }, qtyText(p)), h('span', { class: 'muted small' }, ` · ${S.lang === 'en' ? p.site_en : p.site_no}`)),
+        h('span', null, h('strong', null, S.lang !== 'no' ? p.item_en : p.item_no), h('br'),
+          h('span', { class: 'small' }, qtyText(p)), h('span', { class: 'muted small' }, ` · ${S.lang !== 'no' ? p.site_en : p.site_no}`)),
         h('span', { class: 'row' }, h('span', null, `${num(p.kg)} ${t('kg')}`), del));
     })) : h('p', { class: 'muted' }, t('no_entries'));
 
@@ -519,7 +523,8 @@
       h('section', { class: 'panel' }, h('h2', null, t('language')),
         h('div', { class: 'seg' },
           h('button', { class: S.lang === 'no' ? 'on' : '', 'aria-pressed': String(S.lang === 'no'), onclick: () => setLang('no') }, 'Norsk'),
-          h('button', { class: S.lang === 'en' ? 'on' : '', 'aria-pressed': String(S.lang === 'en'), onclick: () => setLang('en') }, 'English'))),
+          h('button', { class: S.lang === 'en' ? 'on' : '', 'aria-pressed': String(S.lang === 'en'), onclick: () => setLang('en') }, 'English'),
+          h('button', { class: S.lang === 'uk' ? 'on' : '', 'aria-pressed': String(S.lang === 'uk'), onclick: () => setLang('uk') }, 'Українська'))),
       passwordForm(),
       h('button', { class: 'block ghost danger-text', onclick: async () => { await api('POST', '/api/logout').catch(() => {}); S.user = null; go('#/login'); } }, icon('logout'), ' ', t('logout')));
   }
@@ -670,7 +675,7 @@
     const d = await api('GET', `/api/reports/picking?from=${from}&to=${to}${itemSel ? '&item_id=' + itemSel : ''}`);
     const fromIn = h('input', { type: 'date', id: 'pfrom', value: from });
     const toIn = h('input', { type: 'date', id: 'pto', value: to });
-    const itemIn = h('select', { id: 'pitem' }, h('option', { value: '' }, t('all_products')), d.items.map((i) => h('option', { value: i.item_id }, S.lang === 'en' ? i.name_en : i.name_no)));
+    const itemIn = h('select', { id: 'pitem' }, h('option', { value: '' }, t('all_products')), d.items.map((i) => h('option', { value: i.item_id }, S.lang !== 'no' ? i.name_en : i.name_no)));
     itemIn.value = itemSel;
     const upd = () => go(`#/admin/plukk?from=${fromIn.value}&to=${toIn.value}${itemIn.value ? '&i=' + itemIn.value : ''}`);
     fromIn.addEventListener('change', upd); toIn.addEventListener('change', upd); itemIn.addEventListener('change', upd);
@@ -682,7 +687,7 @@
         h('div', null, h('label', { for: 'pfrom' }, t('from')), fromIn), h('div', null, h('label', { for: 'pto' }, t('to')), toIn)),
         h('div', { class: 'field' }, h('label', { for: 'pitem' }, t('product')), itemIn)),
       !itemSel && itemSummary.length > 1 ? h('div', { class: 'card' }, h('h2', null, t('pick_items')), h('table', null, h('tbody', null,
-        itemSummary.map((i) => h('tr', null, h('td', null, S.lang === 'en' ? i.name_en : i.name_no), h('td', { class: 'num' }, `${num(i.kg, 0)} ${t('kg')}`)))))) : null,
+        itemSummary.map((i) => h('tr', null, h('td', null, S.lang !== 'no' ? i.name_en : i.name_no), h('td', { class: 'num' }, `${num(i.kg, 0)} ${t('kg')}`)))))) : null,
       h('div', { class: 'card center' }, h('div', { class: 'muted small' }, t('total_kg')), h('div', { class: 'big' }, `${num(d.total_kg, 0)} ${t('kg')}`), h('div', { class: 'muted' }, `${num(d.total_baskets, 0)} ${t('baskets_word')}`)),
       h('div', { class: 'card' }, h('h2', null, t('per_site')), h('div', { class: 'scroll-x' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, t('site')), h('th', { class: 'num' }, t('kg')), h('th', { class: 'num' }, t('plants')), h('th', { class: 'num' }, t('grams_per_plant')))),
@@ -817,14 +822,15 @@
   // =====================================================================
   // ---------- Fase 2: skjemaer, journaler, plantevern, gjødsel, prøver ----------
   // =====================================================================
-  const title = (o) => (S.lang === 'en' ? o.title_en || o.title_no : o.title_no);
-  const lbl = (f) => (S.lang === 'en' ? f.label_en || f.label_no : f.label_no);
-  const opts = (f) => (S.lang === 'en' ? f.options_en || f.options_no : f.options_no);
+  const L3 = (o, k) => (S.lang === 'uk' ? o[k + '_uk'] || o[k + '_en'] || o[k + '_no'] : S.lang === 'en' ? o[k + '_en'] || o[k + '_no'] : o[k + '_no']);
+  const title = (o) => L3(o, 'title');
+  const lbl = (f) => L3(f, 'label');
+  const opts = (f) => L3(f, 'options');
   const areaName = (id) => { const a = S.meta.areas.find((x) => x.id === id); return a ? a.name : ''; };
   const activeAreas = () => S.meta.areas.filter((a) => a.active);
   const field = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('div', { class: 'small muted' }, hint) : null);
   const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
-  const fmtDT = (s) => { const d = new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z')); return d.toLocaleString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const fmtDT = (s) => { const d = new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z')); return d.toLocaleString(LOC(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
   function areaSelect(id, value, filter) {
     const list = activeAreas().filter((a) => !filter || filter(a));
@@ -942,7 +948,7 @@
       }
       default: return { el: h('div'), get: () => undefined };
     }
-    const hint = S.lang === 'en' ? f.hint_en : f.hint_no;
+    const hint = L3(f, 'hint');
     const wrap = h('div', { class: 'field qfield', 'data-field': f.id },
       h('label', { for: id }, lbl(f), f.required ? h('span', { class: 'req', 'aria-label': t('required') }, ' *') : null),
       hint ? h('div', { class: 'small muted' }, hint) : null, ctl.el);
@@ -1003,7 +1009,7 @@
     const id = Number(qs().get('id'));
     const form = (await api('GET', `/api/forms/${id}`)).form;
     const ctls = form.fields.map(formField);
-    const intro = S.lang === 'en' ? form.intro_en || form.intro_no : form.intro_no;
+    const intro = L3(form, 'intro');
     const msg = h('div');
     const btn = h('button', { class: 'huge' }, t('submit'));
     btn.addEventListener('click', busy(btn, async () => {
@@ -1870,9 +1876,9 @@
 
   // ---------- Vedlikehold ----------
   const UNIT = (u, n) => t(`mu_${u}${n > 1 ? 's' : ''}`);
-  const mdText = (md) => md ? new Date(2027, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { day: 'numeric', month: 'long' }) : '';
+  const mdText = (md) => md ? new Date(2027, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(LOC(), { day: 'numeric', month: 'long' }) : '';
   const ruleText = (r) => r.kind === 'min_le' ? t('rule_min_txt', { temp: num(r.temp, 1), days: r.days }) : t('rule_max_txt', { temp: num(r.temp, 1), days: r.days });
-  const schedText = (m) => m.kind === 'interval' ? (m.every_n > 1 ? t('every_n', { n: m.every_n, unit: UNIT(m.every_unit, S.lang === 'en' ? m.every_n : 1) }) : t('every_1', { unit: UNIT(m.every_unit, 1) }))
+  const schedText = (m) => m.kind === 'interval' ? (m.every_n > 1 ? t('every_n', { n: m.every_n, unit: UNIT(m.every_unit, S.lang === 'no' ? 1 : m.every_n) }) : t('every_1', { unit: UNIT(m.every_unit, 1) }))
     : m.kind === 'yearly' ? t('every_year_on', { date: mdText(m.yearly_md) })
     : m.kind === 'weather' ? m.rules.map(ruleText).join(` ${t('or')} `) : t('mk_none');
   const maintStatus = (m, today) => {
@@ -1886,7 +1892,7 @@
     if (!w || !w.days || !w.days.length) return h('p', { class: 'muted small' }, t('no_forecast'));
     const days = w.days.filter((d) => d.date >= today).slice(0, 9);
     return h('div', null, h('div', { class: 'wx' }, days.map((d) => h('div', { class: 'wx-d' + (d.min <= 0 ? ' cold' : '') + (d.max >= 20 ? ' warm' : '') },
-      h('span', { class: 'wx-day' }, parse(d.date).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { weekday: 'short' })),
+      h('span', { class: 'wx-day' }, parse(d.date).toLocaleDateString(LOC(), { weekday: 'short' })),
       h('span', { class: 'wx-max' }, `${Math.round(d.max)}°`), h('span', { class: 'wx-min' }, `${Math.round(d.min)}°`)))),
       h('p', { class: 'small muted' }, t('forecast_from', { when: w.fetched_at ? fmtDT(w.fetched_at.replace(' ', 'T') + 'Z') : '–' }), w.error ? ` · ${t('forecast_error')}` : ''));
   }
@@ -2007,7 +2013,7 @@
     // Når
     const kind = h('select', { id: 'me_k' }, ['yearly', 'interval', 'weather', 'none'].map((k) => h('option', { value: k }, t('mk_' + k + '_opt')))); kind.value = m.kind;
     const md = m.yearly_md || '10-01';
-    const ymon = h('select', { id: 'me_ym', 'aria-label': t('month') }, Array.from({ length: 12 }, (_, i) => h('option', { value: pad(i + 1) }, new Date(2027, i, 1).toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'nb-NO', { month: 'long' }))));
+    const ymon = h('select', { id: 'me_ym', 'aria-label': t('month') }, Array.from({ length: 12 }, (_, i) => h('option', { value: pad(i + 1) }, new Date(2027, i, 1).toLocaleDateString(LOC(), { month: 'long' }))));
     ymon.value = md.slice(0, 2);
     const yday = h('input', { id: 'me_yd', value: Number(md.slice(3)), inputmode: 'numeric', class: 'ol-qty', 'aria-label': t('day') });
     const lead = h('input', { id: 'me_ld', value: m.lead_days ?? 0, inputmode: 'numeric', class: 'ol-qty' });
@@ -2242,9 +2248,9 @@
   const hbIcon = (n) => ({ folder: 'folder', page: 'page', file: 'file' }[n.kind] || (isVideo(n.url) ? 'play' : 'link'));
   const hbTone = (n) => ({ folder: 'sky', page: 'stone', file: 'stone' }[n.kind] || (isVideo(n.url) ? 'berry' : 'stone'));
   const companyLabel = (c) => ({ alle: t('all_companies'), toppe: 'Toppe Gartneri', baergen: 'Bærgen AS' }[c]);
-  const hbTitle = (n) => (S.lang === 'en' && n.title_en ? n.title_en : n.title);
+  const hbTitle = (n) => (S.lang !== 'no' && n.title_en ? n.title_en : n.title);
   // Vis elementer på brukerens språk (og de som gjelder alle språk).
-  const hbVisible = (n, all) => all || !n.lang || n.lang === 'alle' || n.lang === S.lang;
+  const hbVisible = (n, all) => all || !n.lang || n.lang === 'alle' || n.lang === (S.lang === 'no' ? 'no' : 'en');
 
   async function viewHandbook() {
     const p = qs();
@@ -2339,7 +2345,7 @@
   }
 
   // ---------- Arbeidsplan ----------
-  const dayNames = () => (S.lang === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn']);
+  const dayNames = () => ({ en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], uk: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] }[S.lang] || ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn']);
   const shortD = (d) => `${Number(d.slice(8))}.${Number(d.slice(5, 7))}.`;
   const shiftText = (s) => (!s ? '–' : s.off ? (s.absence ? t('abs_' + s.absence) : t('day_off')) : `${s.start}–${s.end}`);
   const shiftHours = (s) => { if (!s || s.off) return 0; const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)); return ((m(s.end) - m(s.start) + 1440) % 1440) / 60; };
@@ -2663,7 +2669,7 @@
 
   function setLang(lang, silent) {
     S.lang = lang; localStorage.setItem('lang', lang);
-    document.documentElement.lang = lang === 'en' ? 'en' : 'nb';
+    document.documentElement.lang = lang === 'no' ? 'nb' : lang;
     if (S.user && !silent) api('PATCH', '/api/me', { lang }).catch(() => {});
     if (!silent) render();
   }
@@ -2710,6 +2716,6 @@
   window.addEventListener('hashchange', render);
   window.addEventListener('offline', () => toast(t('offline'), true));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  document.documentElement.lang = S.lang === 'en' ? 'en' : 'nb';
+  document.documentElement.lang = S.lang === 'no' ? 'nb' : S.lang;
   render();
 })();

@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone_norm TEXT,                              -- kun sifre, med landskode, brukes til innlogging
   pass_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'ansatt' CHECK (role IN ('admin','leder','ansatt','plukker')),
-  lang TEXT NOT NULL DEFAULT 'no' CHECK (lang IN ('no','en')),
+  lang TEXT NOT NULL DEFAULT 'no' CHECK (lang IN ('no','en','uk')),
   active INTEGER NOT NULL DEFAULT 1,
   companies TEXT NOT NULL DEFAULT 'toppe',      -- kommaseparert: 'toppe,baergen'
   agreement_type TEXT NOT NULL DEFAULT 'standard' CHECK (agreement_type IN ('standard','gjennomsnitt')),
@@ -195,6 +195,24 @@ function migrate(db) {
   if (hcols.length && !hcols.includes('title_en')) db.exec('ALTER TABLE handbook_nodes ADD COLUMN title_en TEXT');
   if (hcols.length && !hcols.includes('lang')) db.exec("ALTER TABLE handbook_nodes ADD COLUMN lang TEXT NOT NULL DEFAULT 'alle'");
   // Vedlikehold: oppgaver i arbeidsplanen som kommer fra vedlikeholdslista
+  // Ukrainsk som språk: SQLite kan ikke endre en CHECK, så users bygges om (data og indekser beholdes).
+  const usql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get() || {}).sql || '';
+  if (usql.includes("CHECK (lang IN ('no','en'))")) {
+    const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' AND sql IS NOT NULL").all().map((r) => r.sql);
+    const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => `"${c.name}"`).join(', ');
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN');
+    try {
+      db.exec(usql.replace("CHECK (lang IN ('no','en'))", "CHECK (lang IN ('no','en','uk'))").replace(/CREATE TABLE (IF NOT EXISTS )?"?users"?/, 'CREATE TABLE users_new'));
+      db.exec(`INSERT INTO users_new (${cols}) SELECT ${cols} FROM users`);
+      db.exec('DROP TABLE users');
+      db.exec('ALTER TABLE users_new RENAME TO users');
+      for (const x of idx) db.exec(x);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+  }
+  const ftcols = db.prepare('PRAGMA table_info(form_templates)').all().map((c) => c.name);
+  if (ftcols.length && !ftcols.includes('title_uk')) { db.exec('ALTER TABLE form_templates ADD COLUMN title_uk TEXT'); db.exec('ALTER TABLE form_templates ADD COLUMN intro_uk TEXT'); }
   const tcols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   if (tcols.length && !tcols.includes('maint_id')) db.exec('ALTER TABLE tasks ADD COLUMN maint_id INTEGER');
 }
