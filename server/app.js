@@ -695,8 +695,23 @@ function createApp(db, opts = {}) {
   require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });
   require('./sja').register({ route, db, bad, HttpError, audit, today, f2 });
 
+  // Ansatte med sluttdato som er passert deaktiveres automatisk (timer og historikk beholdes).
+  let lastExpire = '';
+  const expireUsers = () => {
+    const d = today();
+    if (d === lastExpire) return;
+    lastExpire = d;
+    const gone = db.prepare("SELECT * FROM users WHERE active = 1 AND role != 'admin' AND employment_end IS NOT NULL AND employment_end < ?").all(d);
+    for (const u of gone) {
+      db.prepare('UPDATE users SET active = 0 WHERE id = ?').run(u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      audit(null, 'user', u.id, 'expire', publicUser(u), { ...publicUser(u), active: false });
+    }
+  };
+
   // ----- Ruting -----
   async function handleApi(req, res, url) {
+    expireUsers();
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
     if (!r) return send(res, 404, { error: 'not_found' });
     const m = url.pathname.match(r.re);
