@@ -756,6 +756,24 @@
     const dlg = openDialog(t('reset_password'), h('div', { class: 'notice ok' }, t('temp_password_info', { name, pw })), [h('button', { onclick: () => dlg.close() }, t('close'))]);
   }
 
+  // Nytt midlertidig passord: admin kan skrive inn et eget startpassord, ellers lages et tilfeldig.
+  function resetDialog(u) {
+    const pw = h('input', { id: 'rpw', type: 'text', autocomplete: 'off', minlength: '8' });
+    const msg = h('div');
+    const ok = h('button', null, t('reset_short'));
+    const dlg = openDialog(t('reset_password') + ': ' + u.name, h('div', null, msg,
+      h('div', { class: 'field' }, h('label', { for: 'rpw' }, t('reset_choose')), pw, h('p', { class: 'small muted' }, t('reset_choose_hint')))),
+      [ok, h('button', { class: 'ghost', onclick: () => dlg.close() }, t('cancel'))]);
+    ok.addEventListener('click', async () => {
+      ok.disabled = true;
+      try {
+        const v = pw.value.trim();
+        const r = await api('POST', `/api/users/${u.id}/reset-password`, v ? { password: v } : {});
+        dlg.close(); showTemp(u.name, r.temp_password);
+      } catch (err) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(err))); } finally { ok.disabled = false; }
+    });
+  }
+
   async function viewAdminUsers() {
     S.usersCache = null;
     const users = await loadUsers();
@@ -763,7 +781,7 @@
       h('button', { class: 'block', onclick: () => userDialog(null) }, '+ ', t('new_user')),
       h('div', { class: 'card' }, h('ul', { class: 'list' }, users.map((u) => {
         const reset = h('button', { class: 'ghost' }, t('reset_short'));
-        reset.addEventListener('click', busy(reset, async () => { const r = await api('POST', `/api/users/${u.id}/reset-password`); showTemp(u.name, r.temp_password); }));
+        reset.addEventListener('click', () => resetDialog(u));
         return h('li', null, h('div', { class: 'spread' },
           h('span', null, h('strong', null, u.name), u.active ? null : h('span', { class: 'badge bad' }, t('inactive')), h('br'),
             h('span', { class: 'small muted' }, `${t('role_' + u.role)} · ${u.companies.map((c) => (c === 'toppe' ? 'Toppe Gartneri' : 'Bærgen AS')).join(', ')}${u.agreement_type === 'gjennomsnitt' ? ' · ' + t('agreement_gjennomsnitt') : ''}`)),
