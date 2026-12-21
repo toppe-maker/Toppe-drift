@@ -437,7 +437,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     return { id: Number(r.lastInsertRowid) };
   }, { admin: true });
 
-  return { shiftFor, hoursOf };
+  return { shiftFor, hoursOf, taskList, materializeSeries };
 }
 
 module.exports = { SCHEMA5, register };

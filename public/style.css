@@ -391,3 +391,92 @@ button.big { width: 100%; min-height: 56px; font-size: 1.08rem; }
 .sja-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .sja-tag { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--moss); font-size: .9rem; }
 .ok-text { color: var(--leaf); font-weight: 600; }
+
+/* ---------- Ukeoversikt ---------- */
+.wk-entry { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 18px; background: var(--sky-soft); color: var(--ink);
+  border-radius: var(--radius); text-decoration: none; }
+.wk-entry > .icon:first-child { color: var(--sky); }
+.wk-entry span { display: flex; flex-direction: column; flex: 1; }
+.wk-entry small { color: var(--ink-2); }
+.wk-nav { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; margin: 2px 0 12px; }
+.wk-title { text-align: center; }
+.wk-title h1 { margin: 0; font-size: 2rem; }
+.wk-range { color: var(--ink-2); font-size: .95rem; }
+.wk-arrow { display: grid; place-items: center; height: 48px; border-radius: 50%; font-size: 1.9rem; line-height: 1; color: var(--leaf-deep); text-decoration: none; background: var(--surface); }
+.wk-arrow:hover { background: var(--moss); }
+
+.wk-att { background: var(--pollen-soft); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.wk-att.calm { background: var(--moss); }
+.wk-att h2 { margin-bottom: 6px; }
+.wk-att.calm p { margin: 0; color: var(--leaf-deep); }
+.wk-att-list { display: flex; flex-direction: column; }
+.wk-att-row { display: flex; align-items: center; gap: 12px; min-height: 46px; color: var(--ink); text-decoration: none; border-top: 1px solid rgba(122, 86, 0, .15); }
+.wk-att-row:first-child { border-top: 0; }
+.wk-att-row > span:nth-child(2) { flex: 1; }
+.wk-att-n { min-width: 34px; height: 34px; padding: 0 8px; display: grid; place-items: center; border-radius: 17px; background: var(--pollen-bg); color: #3d2b00; font-weight: 700; }
+
+/* Vaktkart: én rad per person, én kolonne per dag. Streken viser vakta mellom 06 og 20. */
+.wk-scroll { overflow-x: auto; margin: 0 -6px; padding: 0 6px; }
+.wk-grid { min-width: 300px; }
+.wk-row { display: grid; grid-template-columns: minmax(48px, 1.1fr) repeat(7, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
+.wk-row + .wk-row { margin-top: 3px; }
+.wk-name { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-right: 4px; }
+.wk-name span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-name small, .wk-day small { color: var(--ink-2); font-size: .72rem; line-height: 1.2; }
+.wk-day { display: flex; flex-direction: column; align-items: center; padding: 4px 0 6px; font-weight: 600; font-size: .85rem; border-radius: 10px 10px 0 0; }
+.wk-day.today { background: var(--leaf); color: #fff; }
+.wk-day.today small { color: #e6f1e8; }
+.wk-cell { min-height: 46px; min-width: 0; border-radius: 8px; background: var(--stone-soft); display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 6px 3px; overflow: hidden; }
+.wk-cell.on { background: var(--moss); }
+.wk-cell.abs { background: var(--sky-soft); }
+.wk-cell.today { box-shadow: inset 0 0 0 2px var(--leaf); }
+.wk-cell.off { background: repeating-linear-gradient(135deg, var(--stone-soft) 0 6px, #f3f6f3 6px 12px); }
+.wk-track { position: relative; height: 6px; border-radius: 3px; background: rgba(29, 74, 42, .14); }
+.wk-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--leaf); }
+.wk-time { font-size: .66rem; letter-spacing: -.02em; text-align: center; color: var(--leaf-deep); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-cell.abs .wk-time { color: var(--sky); }
+.wk-row.foot { margin-top: 6px; }
+.wk-count { text-align: center; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.wk-count.today { color: var(--leaf-deep); }
+
+/* Dag for dag */
+.wk-dblock { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.wk-agenda h2 + .wk-dblock { border-top: 0; }
+.wk-dblock.today { box-shadow: inset 4px 0 0 var(--leaf); padding-left: 12px; }
+.wk-dblock.today .wk-dhead strong { color: var(--leaf-deep); }
+.wk-dhead { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.wk-dhead span { color: var(--ink-2); font-size: .9rem; }
+.wk-dblock.empty .wk-dhead strong { color: var(--ink-2); font-weight: 400; }
+.wk-none { color: var(--ink-2); font-size: .9rem; align-self: center; }
+.wk-evs { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wk-ev { display: flex; align-items: flex-start; gap: 10px; color: var(--ink); text-decoration: none; padding: 4px 0; }
+a.wk-ev:hover .wk-ev-title { text-decoration: underline; }
+.wk-ev.done .wk-ev-title { text-decoration: line-through; color: var(--ink-2); }
+.wk-ev-ico { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+.wk-ev-ico .icon { width: 17px; height: 17px; }
+.wk-ev-ico.tone-ink { background: var(--stone-soft); color: var(--ink); }
+.wk-ev-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.wk-ev-kind { font-size: .72rem; color: var(--ink-2); }
+.wk-ev-title { font-weight: 600; overflow-wrap: anywhere; }
+.wk-ev-sub { font-size: .85rem; color: var(--ink-2); }
+.wk-ev-sub.late, .late { color: var(--berry); }
+
+/* Opplæring */
+.wk-tlist { display: flex; flex-direction: column; }
+.wk-trow { border-top: 1px solid var(--line); }
+.wk-trow:first-child { border-top: 0; }
+.wk-trow summary { display: grid; grid-template-columns: 1fr 90px auto; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; list-style: none; }
+.wk-trow summary::-webkit-details-marker { display: none; }
+.wk-tname { font-weight: 600; }
+.wk-tmeter { height: 8px; border-radius: 4px; background: var(--stone-soft); overflow: hidden; }
+.wk-tmeter span { display: block; height: 100%; background: var(--leaf); border-radius: 4px; }
+.wk-tcount { font-size: .85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
+.wk-trow p { margin: 0 0 8px; }
+
+@media (min-width: 900px) {
+  .wk-time { font-size: .78rem; }
+  .wk-cell { min-height: 52px; }
+}
+.wk-day.red:not(.today) { color: var(--berry); }
+.wk-day.red:not(.today) small { color: var(--berry); }
+@media (min-width: 1000px) { .wk-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; align-items: start; } .wk-cols > .card { margin-top: 0; } }

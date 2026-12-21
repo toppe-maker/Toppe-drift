@@ -305,6 +305,7 @@
       h('h1', { class: 'greet' }, `${t('hello')}, ${S.user.name.split(' ')[0]}`),
       ticket, taskBox,
       listGroup(t('shortcuts'), [
+        isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
         hasBaergen() ? { href: '#/plukk', icon: 'berry', tone: 'berry', label: t('pick_title'), sub: t('pick_sub') } : null,
         { href: '#/skjema?kind=sjekkliste', icon: 'check', label: t('checklists') },
         { href: '#/skjema?kind=avvik', icon: 'alert', tone: 'berry', label: t('report_deviation') },
@@ -312,6 +313,99 @@
       ]));
   }
 
+
+  // ---------- Ukeoversikt (leder) ----------
+  // Vaktkart (hvem jobber når), det som venter på godkjenning, dag for dag og opplæring.
+  async function viewWeek() {
+    const w = qs().get('uke') || '';
+    const d = await api('GET', '/api/dashboard' + (w ? `?week=${w}` : ''));
+    const dn = dayNames();
+    const dd = (s) => `${Number(s.slice(8, 10))}.${Number(s.slice(5, 7))}.`;
+    const first = (n) => n.split(' ')[0];
+    const short = (x) => x.slice(0, 5).replace(/^0/, '').replace(':00', '');
+
+    const nav = h('div', { class: 'wk-nav' },
+      h('a', { class: 'wk-arrow', href: `#/uke?uke=${d.prev}`, 'aria-label': t('wk_prev') }, '‹'),
+      h('div', { class: 'wk-title' }, h('h1', null, `${t('week').charAt(0).toUpperCase()}${t('week').slice(1)} ${Number(d.week.slice(6))}`),
+        h('div', { class: 'wk-range' }, `${dd(d.dates[0])}–${dd(d.dates[6])} ${d.dates[6].slice(0, 4)}`)),
+      h('a', { class: 'wk-arrow', href: `#/uke?uke=${d.next}`, 'aria-label': t('wk_next') }, '›'));
+    const isThis = d.dates.includes(d.today);
+
+    // Venter på deg
+    const att = h('section', { class: 'wk-att' + (d.attention.length ? '' : ' calm') }, h('h2', null, t('wk_needs_you')),
+      d.attention.length ? h('div', { class: 'wk-att-list' }, d.attention.map((a) => h('a', { href: a.link, class: 'wk-att-row' },
+        h('span', { class: 'wk-att-n' }, String(a.count)), h('span', null, t('att_' + a.key)), icon('chev', 'lg-chev'))))
+        : h('p', null, t('wk_nothing')));
+
+    // Vaktkart
+    const START = 6, END = 20;
+    const bar = (sh) => {
+      if (!sh || sh.off || !sh.start) return null;
+      const m = (x) => Number(x.slice(0, 2)) + Number(x.slice(3)) / 60;
+      const a = Math.max(0, (m(sh.start) - START) / (END - START)), b = Math.min(1, (m(sh.end) - START) / (END - START));
+      const el = h('span', { class: 'wk-bar' }); // CSP: stil settes via CSSOM, ikke style-attributt
+      el.style.left = `${(a * 100).toFixed(1)}%`; el.style.width = `${Math.max(4, (b - a) * 100).toFixed(1)}%`;
+      return el;
+    };
+    const cell = (sh, i) => {
+      const today = d.dates[i] === d.today;
+      if (sh && sh.absence) return h('div', { class: 'wk-cell abs' + (today ? ' today' : '') }, h('span', { class: 'wk-time' }, t('abs_' + sh.absence)));
+      if (!sh || sh.off || !sh.start) return h('div', { class: 'wk-cell off' + (today ? ' today' : '') });
+      return h('div', { class: 'wk-cell on' + (today ? ' today' : ''), title: `${sh.start}–${sh.end}` },
+        h('span', { class: 'wk-track' }, bar(sh)), h('span', { class: 'wk-time' }, `${short(sh.start)}–${short(sh.end)}`));
+    };
+    const grid = d.people.length ? h('div', { class: 'wk-grid', role: 'table', 'aria-label': t('wk_who') },
+      h('div', { class: 'wk-row head', role: 'row' }, h('div', { class: 'wk-name' }),
+        d.dates.map((x, i) => h('div', { class: 'wk-day' + (x === d.today ? ' today' : '') + (d.holidays[i] ? ' red' : ''), role: 'columnheader', title: d.holidays[i] ? t('wk_holiday') : null }, h('span', null, dn[i]), h('small', null, dd(x))))),
+      d.people.map((p) => h('div', { class: 'wk-row', role: 'row' },
+        h('div', { class: 'wk-name', title: p.name }, h('span', null, first(p.name)), h('small', null, `${num(p.hours, 1)} ${HU()}`)),
+        p.days.map(cell))),
+      h('div', { class: 'wk-row foot', role: 'row' }, h('div', { class: 'wk-name' }, h('small', null, t('wk_on_duty'))),
+        d.per_day.map((n, i) => h('div', { class: 'wk-count' + (d.dates[i] === d.today ? ' today' : '') }, n ? String(n) : '–'))))
+      : h('p', { class: 'muted' }, t('wk_nobody'));
+    const who = h('section', { class: 'card wk-who' }, h('div', { class: 'spread' }, h('h2', null, t('wk_who')), h('a', { href: `#/plan?week=${d.week}`, class: 'small' }, t('wk_open_plan'))),
+      h('div', { class: 'wk-scroll' }, grid),
+      d.not_planned.length ? h('p', { class: 'small muted' }, `${t('wk_not_planned')}: ${d.not_planned.map(first).join(', ')}`) : null);
+
+    // Dag for dag
+    const EV = { delivery: ['box', 'sky'], order: ['leaf', 'leaf'], maint: ['gear', 'pollen'], maint_due: ['gear', 'pollen'], task: ['check', 'ink'], absence: ['sun', 'sky'] };
+    const evRow = (e) => {
+      const [ic, tone] = EV[e.type] || ['check', 'ink'];
+      const sub = [];
+      if (e.type === 'absence') sub.push(`${t('abs_' + e.kind)} ${dd(e.from)}–${dd(e.to)}`, e.pending ? t('wk_pending') : null);
+      if (e.who && e.who.length) sub.push(e.who.map(first).join(', '));
+      if (e.overdue) sub.push(t('wk_overdue', { d: dd(e.due) }));
+      const body = [h('span', { class: 'wk-ev-ico tone-' + tone }, icon(ic)),
+        h('span', { class: 'wk-ev-text' }, h('span', { class: 'wk-ev-kind' }, t('ev_' + e.type)), h('span', { class: 'wk-ev-title' }, e.title),
+          sub.filter(Boolean).length ? h('span', { class: 'wk-ev-sub' + (e.overdue ? ' late' : '') }, sub.filter(Boolean).join(' · ')) : null),
+        e.done ? h('span', { class: 'badge ok' }, '✓') : null].filter(Boolean);
+      return e.link ? h('a', { href: e.link, class: 'wk-ev' + (e.done ? ' done' : '') }, ...body) : h('div', { class: 'wk-ev' + (e.done ? ' done' : '') }, ...body);
+    };
+    const dayBlocks = d.days.map((x, i) => h('div', { class: 'wk-dblock' + (x.date === d.today ? ' today' : '') + (x.items.length ? '' : ' empty') },
+      h('div', { class: 'wk-dhead' }, h('strong', null, dn[i]), h('span', null, dd(x.date)), x.date === d.today ? h('span', { class: 'badge ok' }, t('wk_today')) : null,
+        d.holidays[i] ? h('span', { class: 'badge bad' }, t('wk_holiday')) : null),
+      x.items.length ? h('div', { class: 'wk-evs' }, x.items.map(evRow)) : h('div', { class: 'wk-none' }, t('wk_empty_day'))));
+    const agenda = h('section', { class: 'card wk-agenda' }, h('h2', null, t('wk_days')),
+      d.week_items.length ? h('div', { class: 'wk-dblock' }, h('div', { class: 'wk-dhead' }, h('strong', null, t('wk_during'))), h('div', { class: 'wk-evs' }, d.week_items.map(evRow))) : null,
+      dayBlocks);
+
+    // Opplæring
+    const trTitle = (x) => L3(x, 'title');
+    const training = h('section', { class: 'card wk-train' }, h('div', { class: 'spread' }, h('h2', null, t('wk_training')), h('a', { href: '#/admin/opplaering', class: 'small' }, t('wk_training_all'))),
+      d.training.every((x) => !x.done.length) ? h('p', { class: 'small muted' }, t('wk_training_none')) : null,
+      d.training.length ? h('div', { class: 'wk-tlist' }, d.training.map((x) => h('details', { class: 'wk-trow' },
+        h('summary', null, h('span', { class: 'wk-tname' }, trTitle(x)),
+          h('span', { class: 'wk-tmeter', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(x.total), 'aria-valuenow': String(x.done.length) },
+            (() => { const el = h('span'); el.style.width = `${x.total ? (x.done.length / x.total) * 100 : 0}%`; return el; })()),
+          h('span', { class: 'wk-tcount' }, t('wk_training_of', { a: x.done.length, b: x.total }))),
+        x.expiring.length ? h('p', { class: 'small late' }, `${t('wk_training_expiring')}: ${x.expiring.map((e) => `${first(e.name)} (${dd(e.expires)})`).join(', ')}`) : null,
+        x.done.length ? h('p', { class: 'small' }, `${t('wk_training_done')}: ${x.done.map(first).join(', ')}`) : null,
+        x.missing.length ? h('p', { class: 'small muted' }, `${t('wk_training_missing')}: ${x.missing.map(first).join(', ')}`) : null))) : null);
+
+    return layout('#/admin', nav,
+      isThis ? null : h('p', null, h('a', { href: '#/uke', class: 'small' }, t('wk_this'))),
+      att, who, h('div', { class: 'wk-cols' }, agenda, training));
+  }
 
   // ---------- Plukk ----------
   const itemName = (i) => (S.lang !== 'no' ? i.name_en : i.name_no);
@@ -535,6 +629,7 @@
     const badge = (n, cls) => (n ? h('span', { class: 'badge ' + (cls || 'warn') }, n) : null);
     const sec = (head, links) => [h('h2', null, head), h('div', { class: 'admin-menu' }, links.filter(Boolean).map(([href, label, b]) => h('a', { href }, h('span', null, label), h('span', { class: 'row' }, b || null, h('span', { 'aria-hidden': 'true' }, '›')))))];
     return layout('#/admin', h('h1', null, t('nav_admin')),
+      h('a', { href: '#/uke', class: 'wk-entry' }, icon('calendar'), h('span', null, h('strong', null, t('wk_title')), h('small', null, t('wk_sub'))), icon('chev', 'lg-chev')),
       ...sec(t('nav_time'), [
         ['#/admin/godkjenning', t('admin_approve'), badge(c.pending_hours)],
         ['#/admin/fravaer', t('admin_absence'), badge(c.pending_absence)],
@@ -2750,7 +2845,7 @@
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
     '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
-    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
+    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
 
   let renderSeq = 0;
