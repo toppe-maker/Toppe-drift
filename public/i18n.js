@@ -750,3 +750,8 @@ Object.assign(window.I18N.uk, {
   error_missing_signatures: 'Усі учасники та керівник мають підписати перед затвердженням.', error_invalid_signature: 'Підпис недійсний.', error_not_approved: 'SJA ще не затверджено.',
   error_invalid_conclusion: 'Неправильний висновок.',
 });
+
+// Frekvens på sjekklister
+Object.assign(window.I18N.no, { freq_daily: 'daglig', freq_weekly: 'ukentlig', freq_needed: 'ved behov', freq_season: 'i sesongen', freq_delivery: 'ved hver leveranse', freq_monthly: 'månedlig' });
+Object.assign(window.I18N.en, { freq_daily: 'daily', freq_weekly: 'weekly', freq_needed: 'when needed', freq_season: 'during the season', freq_delivery: 'at every delivery', freq_monthly: 'monthly' });
+Object.assign(window.I18N.uk, { freq_daily: 'щодня', freq_weekly: 'щотижня', freq_needed: 'за потреби', freq_season: 'у сезон', freq_delivery: 'при кожній поставці', freq_monthly: 'щомісяця' });

@@ -824,6 +824,8 @@
   // =====================================================================
   const L3 = (o, k) => (S.lang === 'uk' ? o[k + '_uk'] || o[k + '_en'] || o[k + '_no'] : S.lang === 'en' ? o[k + '_en'] || o[k + '_no'] : o[k + '_no']);
   const title = (o) => L3(o, 'title');
+  const FREQ = { daglig: 'freq_daily', ukentlig: 'freq_weekly', 'ved behov': 'freq_needed', sesong: 'freq_season', 'ved hver leveranse': 'freq_delivery', månedlig: 'freq_monthly' };
+  const freqText = (v) => { if (!v) return null; const k = FREQ[String(v).toLowerCase().trim()]; return k ? t(k) : v; };
   const lbl = (f) => L3(f, 'label');
   const opts = (f) => L3(f, 'options');
   const areaName = (id) => { const a = S.meta.areas.find((x) => x.id === id); return a ? a.name : ''; };
@@ -1001,7 +1003,7 @@
     const training = kind === 'opplaering';
     return layout(training ? '#/handbok' : '#/reg', backLink(training ? '#/handbok' : '#/reg', training ? t('handbook') : t('reg_title')), h('h1', null, head),
       training ? h('p', { class: 'muted' }, t('training_intro')) : null,
-      listGroup(null, forms.map((f) => ({ href: `#/skjema/fyll?id=${f.id}`, icon: training ? 'medal' : 'check', tone: training ? 'sky' : 'leaf', label: title(f), sub: f.frequency || null }))),
+      listGroup(null, forms.map((f) => ({ href: `#/skjema/fyll?id=${f.id}`, icon: training ? 'medal' : 'check', tone: training ? 'sky' : 'leaf', label: title(f), sub: freqText(f.frequency) }))),
       training ? listGroup(null, [{ href: '#/mine?kind=opplaering', icon: 'inbox', tone: 'stone', label: t('my_trainings') }]) : null);
   }
 
