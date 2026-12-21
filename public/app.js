@@ -1316,7 +1316,7 @@
       h('div', { class: 'card' }, field('tkind', t('kind'), kind), field('ttno', t('title_no'), tno), field('tten', t('title_en'), ten),
         field('tino', t('intro_no'), ino), field('tien', t('intro_en'), ien), h('div', { class: 'grid2' }, field('tfreq', t('frequency'), freq), field('tvm', t('valid_months'), vm)),
         h('label', { class: 'check', for: 'tact' }, act, t('active'))),
-      h('h2', null, t('fields')), list, add, msg, h('div', { class: 'stack' }), save);
+      h('h2', null, t('fields')), list, add, h('p', { class: 'small muted' }, t('uk_auto_hint')), msg, h('div', { class: 'stack' }), save);
   }
 
   async function viewAdminSubmissions() {
@@ -1630,7 +1630,7 @@
   async function viewAdminKeys() {
     const keys = (await api('GET', '/api/api-keys')).keys;
     const name = h('input', { id: 'ak_name', placeholder: t('key_name_ph') });
-    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')));
+    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')), h('option', { value: 'translate' }, t('key_translate')));
     const shown = h('div');
     const create = h('button', null, t('create_key'));
     create.addEventListener('click', busy(create, async () => {
@@ -1647,7 +1647,7 @@
       h('div', { class: 'card' }, keys.length ? h('ul', { class: 'list' }, keys.map((k) => {
         const rv = h('button', { class: 'ghost' }, t('revoke'));
         rv.addEventListener('click', busy(rv, async () => { if (!confirm(t('revoke_confirm'))) return; await api('DELETE', `/api/api-keys/${k.id}`); render(); }));
-        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
+        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : k.scope === 'translate' ? t('key_translate') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
           k.revoked ? h('span', { class: 'badge' }, t('revoked')) : rv);
       })) : h('p', { class: 'muted' }, t('no_entries'))));
   }

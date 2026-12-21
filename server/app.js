@@ -687,6 +687,7 @@ function createApp(db, opts = {}) {
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
   const { keyFromHeaderScope } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
   require('./ordre').register({ route, db, bad, HttpError, isManager, audit, today, f2, keyFromHeaderScope });
+  require('./oversett').register({ route, db, bad, HttpError, keyFromHeaderScope });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });
   const { isoWeek, weekMonday } = require('./mottak');
   const maintHooks = {};

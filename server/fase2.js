@@ -360,6 +360,7 @@ module.exports = function registerFase2({ route, db, bad, HttpError, isManager, 
       if (f.hint_en) out.hint_en = String(f.hint_en).slice(0, 300);
       if (f.label_uk) out.label_uk = String(f.label_uk).slice(0, 300);
       if (f.hint_uk) out.hint_uk = String(f.hint_uk).slice(0, 300);
+      if (f.uk_src) out.uk_src = String(f.uk_src).slice(0, 4000);
       return out;
     });
   }

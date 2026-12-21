@@ -213,6 +213,7 @@ function migrate(db) {
   }
   const ftcols = db.prepare('PRAGMA table_info(form_templates)').all().map((c) => c.name);
   if (ftcols.length && !ftcols.includes('title_uk')) { db.exec('ALTER TABLE form_templates ADD COLUMN title_uk TEXT'); db.exec('ALTER TABLE form_templates ADD COLUMN intro_uk TEXT'); }
+  if (ftcols.length && !ftcols.includes('uk_src')) db.exec('ALTER TABLE form_templates ADD COLUMN uk_src TEXT');
   const tcols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   if (tcols.length && !tcols.includes('maint_id')) db.exec('ALTER TABLE tasks ADD COLUMN maint_id INTEGER');
 }
