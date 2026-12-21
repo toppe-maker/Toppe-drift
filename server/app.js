@@ -685,7 +685,8 @@ function createApp(db, opts = {}) {
   // ----- Fase 2 -----
   const f2 = require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
-  const { keyFromHeaderScope } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2 });
+  const { keyFromHeaderScope } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2,
+    filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
   require('./ordre').register({ route, db, bad, HttpError, isManager, audit, today, f2, keyFromHeaderScope });
   require('./oversett').register({ route, db, bad, HttpError, keyFromHeaderScope });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });

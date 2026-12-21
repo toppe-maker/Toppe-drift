@@ -2,6 +2,9 @@
 // avkrysning linje for linje ved mottak, sjekkliste og avvik.
 // En planlagt jobb kan legge inn leveranser via /api/integration/* med en API-nøkkel.
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const mail = require('./mail');
 
 const RE_D = /^\d{4}-\d{2}-\d{2}$/;
 const RE_W = /^\d{4}-W\d{2}$/;
@@ -117,7 +120,7 @@ function isoWeek(d) {
   return `${y}-W${String(wk).padStart(2, '0')}`;
 }
 
-function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
+function register({ route, db, bad, HttpError, isManager, audit, today, f2, filesDir }) {
   const { validate, str, numOrNull, fileExists, csv } = f2;
   const qty = (v) => { const n = numOrNull(v); if (n != null && (n < 0 || n > 1e7)) throw bad('invalid_number'); return n; };
   const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((id) => fileExists(id)))].slice(0, 20);
@@ -149,8 +152,10 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     });
   const out = (d, withLines = true) => {
     const ls = lines(d.id);
+    const docs = parseIds(d.doc_file_ids);
     return {
-      ...d, photo_ids: parseIds(d.photo_ids),
+      ...d, photo_ids: parseIds(d.photo_ids), doc_file_ids: docs, claim_file_ids: d.claim_file_ids ? parseIds(d.claim_file_ids) : null,
+      doc_files: docs.map((id) => db.prepare('SELECT id, name, mime, size FROM files WHERE id = ?').get(id)).filter(Boolean),
       line_count: ls.length, warning_count: ls.filter((l) => l.warnings.length).length,
       bad_count: ls.filter((l) => l.result && l.result !== 'ok').length,
       trays: ls.length && ls.every((l) => l.trays != null) ? Math.round(ls.reduce((a, l) => a + l.trays, 0) * 10) / 10 : null,
@@ -217,15 +222,16 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
         : null;
       const v = { qty_plan: l.qty_plan, qty_ordered: l.qty_ordered, qty_packed: l.qty_packed };
       if (existing) {
-        db.prepare(`UPDATE delivery_lines SET name = ?, unit = ?, qty_plan = ?, qty_ordered = ?, qty_packed = ? WHERE id = ?`).run(
+        db.prepare(`UPDATE delivery_lines SET name = ?, unit = ?, qty_plan = ?, qty_ordered = ?, qty_packed = ?, supplier_note = ? WHERE id = ?`).run(
           name || existing.name, str(l.unit, 20) || existing.unit,
           v.qty_plan === undefined ? existing.qty_plan : qty(v.qty_plan),
           v.qty_ordered === undefined ? existing.qty_ordered : qty(v.qty_ordered),
-          v.qty_packed === undefined ? existing.qty_packed : qty(v.qty_packed), existing.id);
+          v.qty_packed === undefined ? existing.qty_packed : qty(v.qty_packed),
+          l.supplier_note === undefined ? existing.supplier_note : str(l.supplier_note, 300), existing.id);
         updated++;
       } else {
-        db.prepare(`INSERT INTO delivery_lines (delivery_id, item_no, name, unit, qty_plan, qty_ordered, qty_packed, sort) VALUES (?,?,?,?,?,?,?,?)`)
-          .run(deliveryId, itemNo, name || itemNo, str(l.unit, 20), qty(v.qty_plan), qty(v.qty_ordered), qty(v.qty_packed), ++sort);
+        db.prepare(`INSERT INTO delivery_lines (delivery_id, item_no, name, unit, qty_plan, qty_ordered, qty_packed, supplier_note, sort) VALUES (?,?,?,?,?,?,?,?,?)`)
+          .run(deliveryId, itemNo, name || itemNo, str(l.unit, 20), qty(v.qty_plan), qty(v.qty_ordered), qty(v.qty_packed), str(l.supplier_note, 300), ++sort);
         added++;
       }
     }
@@ -319,6 +325,129 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
     return { ok: true };
   }, { admin: true });
 
+  // ---------- PDF-er fra leverandøren (ordrebekreftelse/pakkseddel) ----------
+  // documents: [{ name, content_base64 }]. Samme filnavn på samme leveranse lagres bare én gang.
+  const addDocs = (deliveryId, documents) => {
+    if (!Array.isArray(documents) || !documents.length) return 0;
+    const d = db.prepare('SELECT doc_file_ids FROM deliveries WHERE id = ?').get(deliveryId);
+    const have = parseIds(d.doc_file_ids);
+    const names = new Set(have.map((id) => (db.prepare('SELECT name FROM files WHERE id = ?').get(id) || {}).name));
+    let n = 0;
+    for (const doc of documents.slice(0, 5)) {
+      const name = String(doc && doc.name || '').replace(/[\\/\r\n"]/g, '_').slice(0, 150) || 'dokument.pdf';
+      if (names.has(name)) continue;
+      const buf = Buffer.from(String(doc.content_base64 || ''), 'base64');
+      if (buf.length < 5 || buf.length > 3e6 || buf.subarray(0, 5).toString() !== '%PDF-') throw bad('invalid_document');
+      const stored = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.pdf`;
+      fs.writeFileSync(path.join(filesDir, stored), buf);
+      const id = Number(db.prepare('INSERT INTO files (name, mime, size, stored) VALUES (?,?,?,?)').run(name, 'application/pdf', buf.length, stored).lastInsertRowid);
+      have.push(id); names.add(name); n++;
+    }
+    db.prepare('UPDATE deliveries SET doc_file_ids = ? WHERE id = ?').run(JSON.stringify(have), deliveryId);
+    return n;
+  };
+
+  // ---------- Reklamasjon til leverandøren (leder godkjenner og sender) ----------
+  const setting = (k) => (db.prepare('SELECT value FROM settings WHERE key = ?').get(k) || {}).value || '';
+  const emailsOf = (v) => String(v || '').split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean);
+  const RESULT_NO = { mangler: 'mangler', feil_antall: 'feil antall', feil_sort: 'feil sort', skadet: 'skadet', ikke_bestilt: 'ikke bestilt, men levert' };
+  const fmtQ = (v) => (v == null ? '–' : String(v).replace('.', ','));
+  const fmtD = (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '');
+  const company = (d) => (/bærgen/i.test(d.title || '') ? 'Bærgen AS' : 'Toppe Gartneri');
+  const claimFiles = (d) => {
+    const ls = lines(d.id);
+    const photo = [...parseIds(d.photo_ids), ...ls.flatMap((l) => l.photo_ids)];
+    const all = [...parseIds(d.doc_file_ids), ...photo];
+    return [...new Set(all)].map((id) => db.prepare('SELECT id, name, mime, size FROM files WHERE id = ?').get(id)).filter(Boolean);
+  };
+  const defaultClaim = (d, user) => {
+    const badLines = lines(d.id).filter((l) => l.result && l.result !== 'ok');
+    const rows = badLines.map((l) => {
+      const parts = [`- ${l.name}${l.item_no ? ` (varenr. ${l.item_no})` : ''}: ${RESULT_NO[l.result] || l.result}.`];
+      const exp = l.qty_packed ?? l.qty_ordered;
+      if (l.extra) parts.push(`Mottatt ${fmtQ(l.qty_received)}${l.unit ? ' ' + l.unit : ''}.`);
+      else parts.push(`På pakkseddelen: ${fmtQ(exp)}${l.unit ? ' ' + l.unit : ''}, mottatt: ${fmtQ(l.qty_received)}.`);
+      if (l.note) parts.push(`Kommentar: ${l.note}`);
+      return parts.join(' ');
+    });
+    const slip = (d.source_ref || '').match(/Pakkseddel\s+(\d+)/);
+    const files = claimFiles(d);
+    return {
+      subject: `Reklamasjon ordre ${d.order_no || d.title} – ${company(d)}`,
+      text: [
+        'Hei,', '',
+        `Vi mottok leveransen på ordre ${d.order_no || d.title}${slip ? ` (pakkseddel ${slip[1]})` : ''}${d.received_at ? ` ${fmtD(d.received_at)}` : ''}, og har følgende avvik:`, '',
+        ...(rows.length ? rows : ['- (beskriv avviket)']),
+        ...(d.note ? ['', `Merknad fra mottaket: ${d.note}`] : []), '',
+        files.length ? (() => {
+          const pdfs = files.some((f) => f.mime === 'application/pdf'), imgs = files.some((f) => f.mime !== 'application/pdf');
+          return pdfs && imgs ? 'Pakkseddel og bilder ligger ved.' : pdfs ? 'Pakkseddelen ligger ved.' : 'Bilder ligger ved.';
+        })() : null,
+        'Vi ber om kreditering eller ettersending av det som mangler.', '',
+        'Med vennlig hilsen', user.name, company(d),
+      ].filter((x) => x !== null).join('\n'),
+    };
+  };
+  const claimOut = (d, user) => {
+    const def = defaultClaim(d, user);
+    const files = claimFiles(d);
+    const chosen = d.claim_file_ids ? parseIds(d.claim_file_ids) : files.map((f) => f.id);
+    const sentBy = d.claim_sent_by ? (db.prepare('SELECT name FROM users WHERE id = ?').get(d.claim_sent_by) || {}).name : null;
+    return {
+      to: d.claim_to || setting('claim_to_' + (d.supplier || 'LOG').toLowerCase()) || (d.supplier === 'LOG' ? 'post@log.no' : ''),
+      cc: emailsOf(setting('slip_cc')),
+      subject: d.claim_subject || def.subject, text: d.claim_text || def.text, saved: !!d.claim_text,
+      files: files.map((f) => ({ ...f, checked: chosen.includes(f.id) })),
+      sent_at: d.claim_sent_at, sent_to: d.claim_sent_to, sent_by_name: sentBy, mail_configured: mail.configured(),
+    };
+  };
+  const saveClaim = (d, b) => {
+    const to = emailsOf(b.to);
+    if (!to.length || to.length > 5 || to.some((e) => !mail.validAddr(e))) throw bad('invalid_email');
+    const subject = str(b.subject, 200); const text = str(b.text, 8000);
+    if (!subject || !text) throw bad('missing_fields');
+    const allowed = new Set(claimFiles(d).map((f) => f.id));
+    const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(Number).filter((id) => allowed.has(id));
+    db.prepare('UPDATE deliveries SET claim_to = ?, claim_subject = ?, claim_text = ?, claim_file_ids = ? WHERE id = ?')
+      .run(to.join(', '), subject, text, JSON.stringify(fileIds), d.id);
+    return { to, subject, text, fileIds };
+  };
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  route('GET', '/api/deliveries/:id/claim', async (ctx) => {
+    const d = getDelivery(ctx.params.id);
+    if (!d) throw new HttpError(404, 'not_found');
+    return { claim: claimOut(d, ctx.user) };
+  }, { manager: true });
+
+  route('PUT', '/api/deliveries/:id/claim', async (ctx) => {
+    const d = getDelivery(ctx.params.id);
+    if (!d) throw new HttpError(404, 'not_found');
+    saveClaim(d, ctx.body);
+    return { claim: claimOut(getDelivery(d.id), ctx.user) };
+  }, { manager: true });
+
+  route('POST', '/api/deliveries/:id/claim/send', async (ctx) => {
+    const d = getDelivery(ctx.params.id);
+    if (!d) throw new HttpError(404, 'not_found');
+    const c = saveClaim(d, ctx.body);
+    let total = 0;
+    const attachments = c.fileIds.map((id) => db.prepare('SELECT * FROM files WHERE id = ?').get(id)).filter(Boolean).map((f) => {
+      const content = fs.readFileSync(path.join(filesDir, f.stored));
+      total += content.length;
+      return { filename: f.name, mime: f.mime, content };
+    });
+    if (total > 18e6) throw bad('attachments_too_large');
+    const cc = emailsOf(setting('slip_cc')).filter((e) => !c.to.some((x) => x.toLowerCase() === e.toLowerCase()));
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#222">${esc(c.text).replace(/\n/g, '<br>')}</div>`;
+    await mail.send({ to: c.to, cc, subject: c.subject, text: c.text, html, attachments, fromName: company(d) })
+      .catch((e) => { throw bad(e.message); });
+    db.prepare("UPDATE deliveries SET claim_sent_at = datetime('now'), claim_sent_by = ?, claim_sent_to = ? WHERE id = ?")
+      .run(ctx.user.id, [...c.to, ...cc].join(', '), d.id);
+    audit(ctx.user, 'deliveries', d.id, 'claim_sent', null, { to: c.to, cc, files: c.fileIds.length });
+    return { claim: claimOut(getDelivery(d.id), ctx.user) };
+  }, { manager: true });
+
   // ---------- API-nøkler (admin) ----------
   route('GET', '/api/api-keys', async () => ({
     keys: db.prepare('SELECT id, name, prefix, scope, created_at, last_used_at, revoked FROM api_keys ORDER BY id DESC').all(),
@@ -393,7 +522,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
         const kind = x.kind; // ordrebekreftelse | pakkseddel | plan
         if (!['ordrebekreftelse', 'pakkseddel', 'plan'].includes(kind)) throw bad('invalid_kind');
         let d = db.prepare('SELECT * FROM deliveries WHERE ext_key = ?').get(extKey);
-        if (d && d.status !== 'ventet') { result.push({ ext_key: extKey, skipped: 'already_received' }); continue; }
+        if (d && d.status !== 'ventet') { const docs = addDocs(d.id, x.documents); result.push({ ext_key: extKey, skipped: 'already_received', docs }); continue; }
         if (!d) {
           const r = db.prepare(`INSERT INTO deliveries (supplier, ext_key, order_no, title, expected_date, week, source, source_ref) VALUES (?,?,?,?,?,?,?,?)`)
             .run(str(x.supplier, 80) || 'LOG', extKey, str(x.order_no, 40), str(x.title, 200) || `${str(x.supplier, 80) || 'LOG'} ${str(x.order_no, 40) || ''}`.trim(),
@@ -407,7 +536,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2 }) {
         if (kind === 'ordrebekreftelse') db.prepare('UPDATE deliveries SET has_confirmation = 1 WHERE id = ?').run(d.id);
         if (kind === 'pakkseddel') db.prepare('UPDATE deliveries SET has_packing_slip = 1 WHERE id = ?').run(d.id);
         const counts = insertLines(d.id, Array.isArray(x.lines) ? x.lines : [], true);
-        result.push({ ext_key: extKey, id: d.id, ...counts });
+        result.push({ ext_key: extKey, id: d.id, ...counts, docs: addDocs(d.id, x.documents) });
       }
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }

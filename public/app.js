@@ -1522,7 +1522,8 @@
       h('div', { class: 'row' },
         h('span', { class: 'badge ' + (d.has_confirmation ? 'ok' : '') }, (d.has_confirmation ? '✓ ' : '– ') + t('src_confirmation')),
         h('span', { class: 'badge ' + (d.has_packing_slip ? 'ok' : '') }, (d.has_packing_slip ? '✓ ' : '– ') + t('src_packing_slip'))),
-    ];
+      d.doc_files && d.doc_files.length ? h('p', { class: 'row' }, d.doc_files.map((f) => h('a', { class: 'badge', href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, '📄 ', f.name))) : null,
+    ].filter(Boolean);
     if (d.status !== 'ventet') return viewMottakDone(d, head);
 
     // ----- Mottak linje for linje -----
@@ -1556,6 +1557,7 @@
         l.tray_size && exp != null ? h('div', { class: 'small muted' }, `${num(exp, 0)} ${t('plants')} · ${l.tray_size} ${t('per_tray')}`) : null,
         h('div', { class: 'small muted' }, [l.item_no, qtyLine(l)].filter(Boolean).join(' · ')),
         l.warnings.length ? h('div', { class: 'row' }, l.warnings.map((w) => h('span', { class: 'badge warn' }, '⚠ ', t('w_' + w)))) : null,
+        l.supplier_note ? h('div', { class: 'notice' }, h('strong', null, t('supplier_note'), ': '), l.supplier_note) : null,
         h('div', { class: 'choices' }, okBtn, badBtn), detail].filter(Boolean));
       draw();
       return li;
@@ -1621,6 +1623,7 @@
     const lineList = h('ul', { class: 'list' }, d.lines.map((l) => h('li', null,
       h('div', { class: 'spread' }, h('strong', null, l.name, l.extra ? h('span', { class: 'small muted' }, ` (${t('extra_short')})`) : null), l.result ? resBadge(l.result) : null),
       h('div', { class: 'small muted' }, [l.item_no, qtyLine(l), l.qty_received != null ? `${t('q_received')} ${l.tray_size ? trayText(l, l.qty_received) + ' (' + num(l.qty_received, 0) + ')' : num(l.qty_received, 0)}` : null].filter(Boolean).join(' · ')),
+      l.supplier_note ? h('div', { class: 'small muted' }, `${t('supplier_note')}: ${l.supplier_note}`) : null,
       l.note ? h('div', { class: 'small' }, l.note) : null,
       l.photo_ids.length ? answerText({ type: 'photo' }, l.photo_ids) : null)));
     const check = d.check ? h('div', { class: 'card' }, h('h2', null, t('receipt_checklist'), d.check.flagged ? h('span', { class: 'badge bad' }, ' !') : null),
@@ -1638,10 +1641,52 @@
     } else if (d.handled_note) {
       handling = h('div', { class: 'notice ok' }, d.handled_note);
     }
+    const claim = isMgr() && (d.status === 'avvik' || d.claim_sent_at || d.claim_text) ? claimCard(d) : null;
     return layout('#/reg', ...head,
       h('p', { class: 'small muted' }, `${t('received_by')} ${d.received_by_name || '–'} · ${d.received_at ? fmtDT(d.received_at) : ''}`),
       h('div', { class: 'card' }, h('h2', null, t('goods_head')), d.lines.length ? lineList : h('p', { class: 'muted' }, t('no_entries'))),
-      check, handling);
+      check, claim, handling);
+  }
+
+  // Reklamasjon til leverandøren: ferdig utkast som leder kan endre, lagre og sende med «Godkjenn og send».
+  function claimCard(d) {
+    const box = h('div', { class: 'card' }, h('h2', null, t('claim_head')), h('p', { class: 'muted' }, '…'));
+    (async () => {
+      const c = (await api('GET', `/api/deliveries/${d.id}/claim`)).claim;
+      const to = h('input', { id: 'cl_to', type: 'text', inputmode: 'email', value: c.to });
+      const subject = h('input', { id: 'cl_subject', type: 'text', value: c.subject });
+      const text = h('textarea', { id: 'cl_text', rows: 16 }); text.value = c.text;
+      const checks = c.files.map((f) => {
+        const cb = h('input', { type: 'checkbox', id: 'clf_' + f.id }); cb.checked = f.checked;
+        return { f, cb, el: h('label', { class: 'check', for: 'clf_' + f.id }, cb, ' ',
+          h('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, (f.mime === 'application/pdf' ? '📄 ' : '🖼 ') + f.name)) };
+      });
+      const msg = h('div');
+      const body = () => ({ to: to.value, subject: subject.value, text: text.value, file_ids: checks.filter((x) => x.cb.checked).map((x) => x.f.id) });
+      const save = h('button', { class: 'secondary' }, t('claim_save'));
+      save.addEventListener('click', busy(save, async () => {
+        try { await api('PUT', `/api/deliveries/${d.id}/claim`, body()); toast(t('claim_saved')); msg.replaceChildren(); }
+        catch (err) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(err))); }
+      }));
+      const send = h('button', null, c.sent_at ? t('claim_resend') : t('claim_send'));
+      send.addEventListener('click', busy(send, async () => {
+        if (!confirm(t('claim_confirm', { to: to.value }))) return;
+        try { await api('POST', `/api/deliveries/${d.id}/claim/send`, body()); toast(t('claim_sent_toast')); render(); }
+        catch (err) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(err))); }
+      }));
+      box.replaceChildren(...[
+        h('h2', null, t('claim_head')),
+        c.sent_at ? h('div', { class: 'notice ok' }, t('claim_sent', { to: c.sent_to, who: c.sent_by_name || '', when: fmtDT(c.sent_at) })) : h('p', { class: 'small muted' }, t('claim_intro')),
+        c.mail_configured ? null : h('div', { class: 'notice error' }, t('error_mail_not_configured')),
+        field('cl_to', t('claim_to'), to),
+        c.cc.length ? h('p', { class: 'small muted' }, `${t('claim_cc')}: ${c.cc.join(', ')}`) : null,
+        field('cl_subject', t('claim_subject'), subject),
+        field('cl_text', t('claim_text'), text),
+        h('div', { class: 'field' }, h('label', null, t('claim_files')),
+          checks.length ? h('div', { class: 'stack' }, checks.map((x) => x.el)) : h('p', { class: 'small muted' }, t('claim_no_files'))),
+        msg, h('div', { class: 'row' }, send, save)].filter(Boolean));
+    })().catch((err) => box.replaceChildren(h('div', { class: 'notice error' }, errText(err))));
+    return box;
   }
 
   // ----- Admin: API-nøkler for planlagte jobber -----

@@ -153,3 +153,59 @@ test('varemottak: brett per vare fra brettstørrelse (også urotede stiklinger)'
   assert.deepEqual(tr, { 2402339: 4, 30221074: 5, 2403202: 5, 999: null });
   assert.equal(d.trays, null); // ukjent brettstørrelse på én linje
 });
+
+test('varemottak: merknad fra leverandør, PDF fra e-post og reklamasjon', async () => {
+  const jorn = await client('jorn@x.no');
+  const kari = await client('kari@x.no');
+  const k = await jorn('POST', '/api/api-keys', { name: 'Reklamasjon-test' });
+  const api = integ(k.body.token);
+  const pdf = Buffer.from('%PDF-1.4 testpakkseddel').toString('base64');
+  const ext = 'LOG-900001-2027-02-01';
+  const r = await api('POST', '/api/integration/deliveries', { deliveries: [{ ext_key: ext, order_no: '900001', kind: 'pakkseddel', expected_date: '2027-02-01',
+    title: 'LOG 900001 (Toppe Gartneri)', source_ref: 'Pakkseddel 170999',
+    documents: [{ name: 'LOG pakkseddel 170999.pdf', content_base64: pdf }],
+    lines: [{ item_no: '41267320', name: 'Tomat Twiggy Orange', unit: 'pk à 250', qty_packed: 1, supplier_note: 'Erstatter Sunorange. Lavere pris.' },
+      { item_no: '48800001', name: 'Petunia Rosa', unit: 'stk', qty_packed: 100 }] }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.result[0].docs, 1);
+  // samme dokument to ganger lagres bare én gang; ikke-PDF avvises
+  assert.equal((await api('POST', '/api/integration/deliveries', { deliveries: [{ ext_key: ext, kind: 'pakkseddel', documents: [{ name: 'LOG pakkseddel 170999.pdf', content_base64: pdf }] }] })).body.result[0].docs, 0);
+  assert.equal((await api('POST', '/api/integration/deliveries', { deliveries: [{ ext_key: ext, kind: 'pakkseddel', documents: [{ name: 'x.pdf', content_base64: Buffer.from('hei').toString('base64') }] }] })).body.error, 'invalid_document');
+
+  const id = r.body.result[0].id;
+  let d = (await kari('GET', `/api/deliveries/${id}`)).body.delivery;
+  assert.equal(d.lines[0].supplier_note, 'Erstatter Sunorange. Lavere pris.');
+  assert.equal(d.doc_files.length, 1);
+  const rec = await kari('POST', `/api/deliveries/${id}/receive`, { check: { kolli: 'ja', tilstand: 'ja' }, lines: [
+    { id: d.lines[0].id, result: 'ok' }, { id: d.lines[1].id, result: 'mangler', qty_received: 80, note: '20 stk mangler' }] });
+  assert.equal(rec.body.avvik, true);
+
+  assert.equal((await kari('GET', `/api/deliveries/${id}/claim`)).status, 403);
+  const c = (await jorn('GET', `/api/deliveries/${id}/claim`)).body.claim;
+  assert.equal(c.to, 'post@log.no');
+  assert.match(c.subject, /Reklamasjon ordre 900001/);
+  assert.match(c.text, /Petunia Rosa.*mangler.*pakkseddelen: 100 stk, mottatt: 80.*20 stk mangler/s);
+  assert.match(c.text, /pakkseddel 170999/);
+  assert.doesNotMatch(c.text, /Twiggy/);
+  assert.equal(c.files.length, 1);
+  assert.ok(c.files[0].checked);
+  // Lagre endret utkast med egen tekst
+  const saved = (await jorn('PUT', `/api/deliveries/${id}/claim`, { to: 'post@log.no', subject: c.subject, text: c.text + '\nEkstra tekst fra Jørn.', file_ids: [] })).body.claim;
+  assert.match(saved.text, /Ekstra tekst fra Jørn/);
+  assert.equal(saved.files[0].checked, false);
+  assert.equal((await jorn('PUT', `/api/deliveries/${id}/claim`, { to: 'ikke-en-adresse', subject: 'x', text: 'y' })).body.error, 'invalid_email');
+  // E-post er ikke satt opp i testen: sending gir tydelig feil og ingenting markeres som sendt
+  const send = await jorn('POST', `/api/deliveries/${id}/claim/send`, { to: 'post@log.no', subject: c.subject, text: 'x', file_ids: [] });
+  assert.equal(send.body.error, 'mail_not_configured');
+  assert.equal((await jorn('GET', `/api/deliveries/${id}/claim`)).body.claim.sent_at, null);
+});
+
+test('e-post med vedlegg bygges som multipart/mixed', () => {
+  const mail = require('../server/mail');
+  const m = mail.buildMessage({ from: 'a@x.no', fromName: 'Toppe Gartneri', to: ['b@x.no'], cc: [], subject: 'Reklamasjon', text: 'Hei', html: '<p>Hei</p>',
+    attachments: [{ filename: 'LOG pakkseddel 1.pdf', mime: 'application/pdf', content: Buffer.from('%PDF-1.4') }] });
+  assert.match(m, /Content-Type: multipart\/mixed/);
+  assert.match(m, /Content-Disposition: attachment; filename="LOG pakkseddel 1.pdf"/);
+  assert.match(m, new RegExp(Buffer.from('%PDF-1.4').toString('base64')));
+  assert.doesNotMatch(mail.buildMessage({ from: 'a@x.no', fromName: 'X', to: ['b@x.no'], subject: 's', text: 't', html: 'h' }), /multipart\/mixed/);
+});

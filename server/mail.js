@@ -23,8 +23,10 @@ const b64lines = (s) => Buffer.from(s, 'utf8').toString('base64').replace(/.{76}
 const cleanAddr = (a) => String(a).trim().replace(/[\r\n<>]/g, '');
 const validAddr = (a) => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a);
 
-function buildMessage({ from, fromName, to, cc, replyTo, subject, text, html }) {
+function buildMessage({ from, fromName, to, cc, replyTo, subject, text, html, attachments }) {
   const boundary = 'tdb_' + crypto.randomBytes(12).toString('hex');
+  const att = (attachments || []).filter((a) => a && a.content && a.content.length);
+  const mixed = att.length ? 'tdm_' + crypto.randomBytes(12).toString('hex') : null;
   const h = [
     `From: ${encWord(fromName)} <${from}>`,
     `To: ${to.join(', ')}`,
@@ -34,14 +36,23 @@ function buildMessage({ from, fromName, to, cc, replyTo, subject, text, html }) 
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${crypto.randomBytes(16).toString('hex')}@toppe-drift>`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    mixed ? `Content-Type: multipart/mixed; boundary="${mixed}"` : `Content-Type: multipart/alternative; boundary="${boundary}"`,
   ].filter(Boolean);
-  return [
-    ...h, '',
+  const alt = [
     `--${boundary}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', b64lines(text),
     `--${boundary}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', b64lines(html),
-    `--${boundary}--`, '',
-  ].join('\r\n');
+    `--${boundary}--`,
+  ];
+  if (!mixed) return [...h, '', ...alt, ''].join('\r\n');
+  const parts = [`--${mixed}`, `Content-Type: multipart/alternative; boundary="${boundary}"`, '', ...alt];
+  for (const a of att) {
+    const name = String(a.filename || 'vedlegg').replace(/["\r\n\\]/g, '_');
+    const fn = /^[\x20-\x7e]*$/.test(name) ? `"${name}"` : `"${encWord(name)}"`;
+    parts.push(`--${mixed}`, `Content-Type: ${a.mime || 'application/octet-stream'}; name=${fn}`, 'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename=${fn}`, '', Buffer.from(a.content).toString('base64').replace(/.{76}/g, '$&\r\n'));
+  }
+  parts.push(`--${mixed}--`);
+  return [...h, '', ...parts, ''].join('\r\n');
 }
 
 // Sender én e-post. Kaster Error med kort forklaring ved feil.

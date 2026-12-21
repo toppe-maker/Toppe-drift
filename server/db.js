@@ -213,6 +213,14 @@ function migrate(db) {
   }
   const ftcols = db.prepare('PRAGMA table_info(form_templates)').all().map((c) => c.name);
   if (ftcols.length && !ftcols.includes('title_uk')) { db.exec('ALTER TABLE form_templates ADD COLUMN title_uk TEXT'); db.exec('ALTER TABLE form_templates ADD COLUMN intro_uk TEXT'); }
+  // Varemottak: merknad fra leverandøren per linje (f.eks. «Erstatter Sunorange»), PDF-er og reklamasjon.
+  const dlcols = db.prepare('PRAGMA table_info(delivery_lines)').all().map((c) => c.name);
+  if (dlcols.length && !dlcols.includes('supplier_note')) db.exec('ALTER TABLE delivery_lines ADD COLUMN supplier_note TEXT');
+  const dcols = db.prepare('PRAGMA table_info(deliveries)').all().map((c) => c.name);
+  for (const [c, t] of [['doc_file_ids', 'TEXT'], ['claim_to', 'TEXT'], ['claim_subject', 'TEXT'], ['claim_text', 'TEXT'],
+    ['claim_file_ids', 'TEXT'], ['claim_sent_at', 'TEXT'], ['claim_sent_by', 'INTEGER'], ['claim_sent_to', 'TEXT']]) {
+    if (dcols.length && !dcols.includes(c)) db.exec(`ALTER TABLE deliveries ADD COLUMN ${c} ${t}`);
+  }
   if (ftcols.length && !ftcols.includes('uk_src')) db.exec('ALTER TABLE form_templates ADD COLUMN uk_src TEXT');
   const tcols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   if (tcols.length && !tcols.includes('maint_id')) db.exec('ALTER TABLE tasks ADD COLUMN maint_id INTEGER');
