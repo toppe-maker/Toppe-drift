@@ -480,3 +480,32 @@ a.wk-ev:hover .wk-ev-title { text-decoration: underline; }
 .wk-day.red:not(.today) { color: var(--berry); }
 .wk-day.red:not(.today) small { color: var(--berry); }
 @media (min-width: 1000px) { .wk-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; align-items: start; } .wk-cols > .card { margin-top: 0; } }
+
+/* Helligdager i arbeidsplanen */
+.shiftgrid th.hol, .shiftgrid th.hol .muted { color: var(--berry); }
+.shiftgrid td.holflag { background: var(--berry-soft, #fbe9ec); color: var(--berry); box-shadow: inset 0 0 0 2px var(--berry); font-weight: 600; }
+.wk-cell.holflag { background: #fbe9ec; box-shadow: inset 0 0 0 2px var(--berry); }
+.wk-cell.holflag .wk-time { color: var(--berry); }
+.wk-cell.holflag .wk-bar { background: var(--berry); }
+
+/* Mine vakter */
+.ms-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.ms-head h2 { margin: 0; }
+.ms-hours { margin-left: auto; font-weight: 600; color: var(--leaf-deep); font-variant-numeric: tabular-nums; }
+.ms-week.quiet .ms-hours { color: var(--ink-2); font-weight: 400; }
+.ms-list { list-style: none; margin: 0; padding: 0; }
+.ms-day { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ms-day:first-child { border-top: 0; }
+.ms-date { display: flex; gap: 6px; align-items: baseline; }
+.ms-date span { color: var(--ink-2); font-size: .9rem; }
+.ms-what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ms-time { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--moss); color: var(--leaf-deep); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ms-off { color: var(--ink-2); }
+.ms-abs { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--sky-soft); color: var(--sky); font-weight: 600; }
+.ms-hol { color: var(--berry); font-size: .85rem; }
+.ms-day.hol .ms-date strong { color: var(--berry); }
+.ms-day.today { box-shadow: inset 4px 0 0 var(--leaf); padding-left: 10px; }
+.ms-day.past { opacity: .5; }
+.ms-day.free .ms-date strong { font-weight: 400; color: var(--ink-2); }
+.ms-tasks { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; font-size: .9rem; }
+.ms-tasks a::before { content: '☐ '; color: var(--ink-2); }

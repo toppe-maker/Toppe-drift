@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS winter_items (
 );
 `;
 
+const { holidayName } = require('./holidays');
+
 function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks = {} }) {
   const { str, numOrNull, fileExists } = f2;
   const isAdmin = (u) => u.role === 'admin';
@@ -130,7 +132,43 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     const users = activeUsers().filter((u) => mgr || u.id === ctx.user.id);
     const shifts = users.map((u) => ({ user_id: u.id, name: u.name, days: dates.map((d) => shiftFor(u.id, d)) }));
     const tasks = taskList({ dates, week: w, user: ctx.user, all: mgr });
-    return { week: w, dates, shifts, tasks, prev: isoWeek(calc.addDays(dates[0], -7)), next: isoWeek(calc.addDays(dates[0], 7)), today: today() };
+    return { week: w, dates, holidays: dates.map(holidayName), shifts, tasks, prev: isoWeek(calc.addDays(dates[0], -7)), next: isoWeek(calc.addDays(dates[0], 7)), today: today() };
+  });
+
+  // Vakter fra ukemalen som faller på helligdager (ikke bevisst satt). Leder avgjør hver av dem manuelt.
+  const holidayShifts = (from, days = 120) => {
+    const out = [];
+    const users = activeUsers();
+    for (let i = 0; i <= days; i++) {
+      const d = calc.addDays(from, i);
+      const name = holidayName(d);
+      if (!name) continue;
+      for (const u of users) {
+        const s = shiftFor(u.id, d);
+        if (s && !s.off && s.template) out.push({ date: d, holiday: name, user_id: u.id, name: u.name, week: isoWeek(d) });
+      }
+    }
+    return out;
+  };
+
+  // Mine vakter framover: én liste for den innloggede, uten å bla uke for uke.
+  route('GET', '/api/plan/mine', async (ctx) => {
+    const n = Math.min(26, Math.max(1, Number(ctx.query.weeks) || 8));
+    const t0 = today();
+    const start = weekMonday(isoWeek(t0));
+    const weeks = [];
+    for (let k = 0; k < n; k++) {
+      const w = isoWeek(calc.addDays(start, k * 7));
+      materializeSeries(w);
+      const dates = weekDates(w);
+      const tasks = taskList({ dates, week: w, user: ctx.user, all: false }).filter((tk) => tk.assignees.some((a) => a.user_id === ctx.user.id));
+      const days = dates.map((d) => ({ date: d, holiday: holidayName(d), shift: shiftFor(ctx.user.id, d),
+        tasks: tasks.filter((tk) => tk.date === d && !tk.done_at).map((tk) => ({ id: tk.id, title: tk.title })) }));
+      const hours = days.reduce((a, x) => a + (x.shift && !x.shift.off && x.shift.start ? hoursOf(x.shift.start, x.shift.end) : 0), 0);
+      weeks.push({ week: w, dates, days, hours: Math.round(hours * 10) / 10,
+        week_tasks: tasks.filter((tk) => !tk.date && !tk.done_at).map((tk) => ({ id: tk.id, title: tk.title })) });
+    }
+    return { today: t0, weeks };
   });
 
   // Hvem jobber en gitt dag (synlig for alle).
@@ -437,7 +475,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, calc, f2
     return { id: Number(r.lastInsertRowid) };
   }, { admin: true });
 
-  return { shiftFor, hoursOf, taskList, materializeSeries };
+  return { shiftFor, hoursOf, taskList, materializeSeries, holidayShifts };
 }
 
 module.exports = { SCHEMA5, register };

@@ -1,7 +1,7 @@
 // Ukeoversikt for leder: hvem som jobber, hva som skjer dag for dag, hva som venter på godkjenning,
 // og status for opplæring. Samler data fra arbeidsplan, varemottak, ordre, vedlikehold og skjema.
 const RE_W = /^\d{4}-W\d{2}$/;
-const { isHoliday } = require('./holidays');
+const { holidayName } = require('./holidays');
 
 function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan }) {
   const parse = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
@@ -54,6 +54,7 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan }) {
 
     // ----- Venter på deg -----
     const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const hs = plan.holidayShifts(t0);
     const attention = [
       ['hours', n("SELECT COUNT(*) n FROM time_entries WHERE status = 'pending' AND end IS NOT NULL"), '#/admin/godkjenning'],
       ['absence', n("SELECT COUNT(*) n FROM absences WHERE status = 'requested'"), '#/admin/fravaer'],
@@ -61,6 +62,7 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan }) {
       ['mottak_avvik', n("SELECT COUNT(*) n FROM deliveries WHERE status = 'avvik'"), '#/mottak'],
       ['winter', n("SELECT COUNT(*) n FROM winter_items WHERE status = 'forslag'"), '#/vinter'],
       ['sja', n("SELECT COUNT(*) n FROM sja WHERE is_template = 0 AND status = 'utkast' AND date <= ?", t0), '#/sja'],
+      ['holiday_shifts', hs.length, hs.length ? `#/plan?week=${hs[0].week}` : '#/plan'],
       ['overdue', maint.filter((m) => m.next_due < t0 && !(m.open_task_id && tasks.some((tk) => tk.id === m.open_task_id && tk.done_at))).length, '#/vedlikehold'],
     ].map(([key, count, link]) => ({ key, count, link })).filter((x) => x.count > 0);
 
@@ -84,7 +86,7 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan }) {
     });
 
     return {
-      week: w, dates, holidays: dates.map((x) => !!isHoliday(x)), today: t0, prev: isoWeek(calc.addDays(mon, -7)), next: isoWeek(calc.addDays(mon, 7)),
+      week: w, dates, holidays: dates.map(holidayName), today: t0, prev: isoWeek(calc.addDays(mon, -7)), next: isoWeek(calc.addDays(mon, 7)),
       people: working, not_planned: people.filter((p) => !working.includes(p) && p.role !== 'plukker').map((p) => p.name), per_day: perDay,
       days, week_items: weekItems, attention, training,
       totals: { tasks_open: tasks.filter((x) => !x.done_at).length, tasks_done: tasks.filter((x) => x.done_at).length, deliveries: delivs.length, orders: orders.length },

@@ -58,4 +58,9 @@ function isHoliday(dateStr) {
   return holidays(y).has(dateStr);
 }
 
-module.exports = { holidays, isHoliday, easterSunday };
+// Navnet på helligdagen, eller null.
+function holidayName(dateStr) {
+  return holidays(Number(dateStr.slice(0, 4))).get(dateStr) || null;
+}
+
+module.exports = { holidays, isHoliday, holidayName, easterSunday };

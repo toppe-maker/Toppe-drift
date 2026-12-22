@@ -306,6 +306,7 @@
       ticket, taskBox,
       listGroup(t('shortcuts'), [
         isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
+        { href: '#/mine-vakter', icon: 'clock', tone: 'leaf', label: t('my_shifts'), sub: t('my_shifts_short') },
         hasBaergen() ? { href: '#/plukk', icon: 'berry', tone: 'berry', label: t('pick_title'), sub: t('pick_sub') } : null,
         { href: '#/skjema?kind=sjekkliste', icon: 'check', label: t('checklists') },
         { href: '#/skjema?kind=avvik', icon: 'alert', tone: 'berry', label: t('report_deviation') },
@@ -351,12 +352,13 @@
       const today = d.dates[i] === d.today;
       if (sh && sh.absence) return h('div', { class: 'wk-cell abs' + (today ? ' today' : '') }, h('span', { class: 'wk-time' }, t('abs_' + sh.absence)));
       if (!sh || sh.off || !sh.start) return h('div', { class: 'wk-cell off' + (today ? ' today' : '') });
-      return h('div', { class: 'wk-cell on' + (today ? ' today' : ''), title: `${sh.start}–${sh.end}` },
+      const flag = d.holidays[i] && sh.template;
+      return h('div', { class: 'wk-cell on' + (today ? ' today' : '') + (flag ? ' holflag' : ''), title: flag ? t('hol_flag_title', { name: d.holidays[i] }) : `${sh.start}–${sh.end}` },
         h('span', { class: 'wk-track' }, bar(sh)), h('span', { class: 'wk-time' }, `${short(sh.start)}–${short(sh.end)}`));
     };
     const grid = d.people.length ? h('div', { class: 'wk-grid', role: 'table', 'aria-label': t('wk_who') },
       h('div', { class: 'wk-row head', role: 'row' }, h('div', { class: 'wk-name' }),
-        d.dates.map((x, i) => h('div', { class: 'wk-day' + (x === d.today ? ' today' : '') + (d.holidays[i] ? ' red' : ''), role: 'columnheader', title: d.holidays[i] ? t('wk_holiday') : null }, h('span', null, dn[i]), h('small', null, dd(x))))),
+        d.dates.map((x, i) => h('div', { class: 'wk-day' + (x === d.today ? ' today' : '') + (d.holidays[i] ? ' red' : ''), role: 'columnheader', title: d.holidays[i] || null }, h('span', null, dn[i]), h('small', null, dd(x))))),
       d.people.map((p) => h('div', { class: 'wk-row', role: 'row' },
         h('div', { class: 'wk-name', title: p.name }, h('span', null, first(p.name)), h('small', null, `${num(p.hours, 1)} ${HU()}`)),
         p.days.map(cell))),
@@ -383,7 +385,7 @@
     };
     const dayBlocks = d.days.map((x, i) => h('div', { class: 'wk-dblock' + (x.date === d.today ? ' today' : '') + (x.items.length ? '' : ' empty') },
       h('div', { class: 'wk-dhead' }, h('strong', null, dn[i]), h('span', null, dd(x.date)), x.date === d.today ? h('span', { class: 'badge ok' }, t('wk_today')) : null,
-        d.holidays[i] ? h('span', { class: 'badge bad' }, t('wk_holiday')) : null),
+        d.holidays[i] ? h('span', { class: 'badge bad' }, d.holidays[i]) : null),
       x.items.length ? h('div', { class: 'wk-evs' }, x.items.map(evRow)) : h('div', { class: 'wk-none' }, t('wk_empty_day'))));
     const agenda = h('section', { class: 'card wk-agenda' }, h('h2', null, t('wk_days')),
       d.week_items.length ? h('div', { class: 'wk-dblock' }, h('div', { class: 'wk-dhead' }, h('strong', null, t('wk_during'))), h('div', { class: 'wk-evs' }, d.week_items.map(evRow))) : null,
@@ -2582,14 +2584,18 @@
       off.addEventListener('click', busy(off, async () => { await api('PUT', '/api/plan/shift', { user_id: row.user_id, date: d, off: true }); render(); }));
       const reset = s && s.override ? h('button', { class: 'ghost' }, t('back_to_template')) : null;
       if (reset) reset.addEventListener('click', busy(reset, async () => { await api('PUT', '/api/plan/shift', { user_id: row.user_id, date: d, reset: true }); render(); }));
-      editor.replaceChildren(h('div', { class: 'card' }, h('h3', null, `${row.name} · ${days[i]} ${shortD(d)}`), h('div', { class: 'grid2' }, st, en), h('div', { class: 'row' }, save, off, reset)));
+      editor.replaceChildren(h('div', { class: 'card' }, h('h3', null, `${row.name} · ${days[i]} ${shortD(d)}`),
+        w.holidays[i] ? h('div', { class: 'notice warn' }, t('hol_editor_hint', { name: w.holidays[i] })) : null,
+        h('div', { class: 'grid2' }, st, en), h('div', { class: 'row' }, save, off, reset)));
       editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     const grid = h('div', { class: 'shiftgrid-wrap' }, h('table', { class: 'shiftgrid' },
-      h('thead', null, h('tr', null, h('th', null, ''), w.dates.map((d, i) => h('th', { class: d === w.today ? 'today' : '' }, days[i], h('br'), h('span', { class: 'small muted' }, shortD(d)))), h('th', null, 't'))),
+      h('thead', null, h('tr', null, h('th', null, ''), w.dates.map((d, i) => h('th', { class: [d === w.today ? 'today' : '', w.holidays[i] ? 'hol' : ''].join(' '), title: w.holidays[i] || null }, days[i], h('br'), h('span', { class: 'small muted' }, shortD(d)))), h('th', null, 't'))),
       h('tbody', null, w.shifts.map((row) => h('tr', null, h('th', { class: 'name' }, row.name.split(' ')[0]),
         row.days.map((s, i) => {
-          const cell = h('td', { class: [s && s.override ? 'ovr' : '', s && s.off ? 'off' : '', !s ? 'none' : '', w.dates[i] === w.today ? 'today' : ''].join(' ') }, s && !s.off ? h('span', null, s.start, h('br'), s.end) : (s && s.off ? (s.absence ? t('abs_' + s.absence) : t('day_off')) : '–'));
+          const holFlag = w.holidays[i] && s && !s.off && s.template; // vakt fra ukemalen på helligdag: må avgjøres
+          const cell = h('td', { class: [s && s.override ? 'ovr' : '', s && s.off ? 'off' : '', !s ? 'none' : '', w.dates[i] === w.today ? 'today' : '', holFlag ? 'holflag' : ''].join(' '), title: holFlag ? t('hol_flag_title', { name: w.holidays[i] }) : null },
+            s && !s.off ? h('span', null, holFlag ? '⚑ ' : null, s.start, h('br'), s.end) : (s && s.off ? (s.absence ? t('abs_' + s.absence) : t('day_off')) : '–'));
           if (admin) { cell.classList.add('click'); cell.addEventListener('click', () => openEditor(row, i)); }
           return cell;
         }), h('td', { class: 'small' }, num(row.days.reduce((a, s) => a + shiftHours(s), 0))))))));
@@ -2609,8 +2615,44 @@
         h('a', { href: '#/plan/maler', class: 'btn secondary small' }, t('templates')),
         h('a', { href: '#/plan/ikke-utfort', class: 'btn secondary small' }, t('overdue')),
         h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list')), h('a', { href: '#/vedlikehold', class: 'btn secondary small' }, t('maintenance'))) : h('div', { class: 'row' }, h('a', { href: '#/vinter', class: 'btn secondary small' }, t('winter_list')), h('a', { href: '#/vedlikehold', class: 'btn secondary small' }, t('maintenance'))),
-      h('div', { class: 'card' }, h('h2', null, t('shifts')), grid, admin ? h('p', { class: 'small muted' }, t('shift_grid_hint')) : null), editor,
+      h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', null, t('shifts')), h('a', { href: '#/mine-vakter', class: 'small' }, t('my_shifts_link'))),
+        w.holidays.some(Boolean) ? h('div', { class: 'notice warn' }, w.dates.map((d, i) => w.holidays[i] ? `${w.holidays[i]} (${days[i].toLowerCase()} ${shortD(d)})` : null).filter(Boolean).join(', '),
+          admin && w.shifts.some((r) => r.days.some((x, i) => w.holidays[i] && x && !x.off && x.template)) ? ' · ' + t('hol_week_hint') : '') : null,
+        grid, admin ? h('p', { class: 'small muted' }, t('shift_grid_hint')) : null), editor,
       taskSection);
+  }
+
+  // ---------- Mine vakter framover (alle ansatte) ----------
+  async function viewMyShifts() {
+    const n = Number(qs().get('uker')) || 8;
+    const m = await api('GET', `/api/plan/mine?weeks=${n}`);
+    const dn = dayNames();
+    const dd = (s) => `${Number(s.slice(8, 10))}.${Number(s.slice(5, 7))}.`;
+    const tm = (x) => x.slice(0, 5);
+    const weeks = m.weeks.map((w) => {
+      const rows = w.days.map((x, i) => {
+        const past = x.date < m.today;
+        const s = x.shift;
+        const work = s && !s.off && s.start;
+        const what = work ? h('span', { class: 'ms-time' }, `${tm(s.start)}–${tm(s.end)}`)
+          : s && s.absence ? h('span', { class: 'ms-abs' }, t('abs_' + s.absence))
+          : h('span', { class: 'ms-off' }, t('ms_off'));
+        return h('li', { class: ['ms-day', work ? 'work' : 'free', x.date === m.today ? 'today' : '', past ? 'past' : '', x.holiday ? 'hol' : ''].join(' ') },
+          h('span', { class: 'ms-date' }, h('strong', null, dn[i]), h('span', null, dd(x.date))),
+          h('span', { class: 'ms-what' }, what,
+            x.holiday ? h('span', { class: 'ms-hol' }, x.holiday) : null,
+            x.date === m.today ? h('span', { class: 'badge ok' }, t('wk_today')) : null,
+            x.tasks.length ? h('span', { class: 'ms-tasks' }, x.tasks.map((tk) => h('a', { href: `#/oppgave?id=${tk.id}` }, tk.title))) : null));
+      });
+      const anyWork = w.days.some((x) => x.shift && !x.shift.off && x.shift.start);
+      return h('section', { class: 'card ms-week' + (anyWork ? '' : ' quiet') },
+        h('div', { class: 'ms-head' }, h('h2', null, `${t('week').charAt(0).toUpperCase()}${t('week').slice(1)} ${Number(w.week.slice(6))}`),
+          h('span', { class: 'muted' }, `${dd(w.dates[0])}–${dd(w.dates[6])}`), h('span', { class: 'ms-hours' }, anyWork ? `${num(w.hours, 1)} ${HU()}` : t('ms_no_shifts'))),
+        w.week_tasks.length ? h('p', { class: 'small' }, `${t('whole_week')}: `, ...w.week_tasks.map((tk, k) => [k ? ', ' : '', h('a', { href: `#/oppgave?id=${tk.id}` }, tk.title)]).flat()) : null,
+        h('ul', { class: 'ms-list' }, rows));
+    });
+    return layout('#/plan', h('h1', null, t('my_shifts')), h('p', { class: 'muted' }, t('my_shifts_sub')), ...weeks,
+      n < 26 ? h('a', { href: `#/mine-vakter?uker=${Math.min(26, n + 8)}`, class: 'btn secondary block' }, t('ms_more')) : null);
   }
 
   // Ny / endre oppgave (admin)
@@ -2843,7 +2885,7 @@
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
-    '/plan': viewPlan, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
+    '/plan': viewPlan, '/mine-vakter': viewMyShifts, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };

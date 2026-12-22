@@ -37,7 +37,8 @@ test('ukeoversikt: vakter, dag for dag, venter på deg og opplæring', async () 
   assert.equal((await kari('GET', '/api/dashboard')).status, 403);
   const d = (await jorn('GET', '/api/dashboard')).body;
   assert.equal(d.week, '2026-W52');
-  assert.deepEqual(d.holidays, [false, false, false, false, true, true, false]); // 1. og 2. juledag
+  assert.deepEqual(d.holidays.map(Boolean), [false, false, false, false, true, true, false]); // 1. og 2. juledag
+  assert.equal(d.holidays[4], 'Første juledag');
   const k = d.people.find((p) => p.name === 'Kari Nord');
   assert.equal(k.hours, 24);
   assert.deepEqual(d.per_day.slice(0, 4), [1, 1, 1, 0]);
@@ -50,4 +51,31 @@ test('ukeoversikt: vakter, dag for dag, venter på deg og opplæring', async () 
   const next = (await jorn('GET', `/api/dashboard?week=${d.next}`)).body;
   assert.ok(next.days[0].items.some((e) => e.type === 'absence' && e.pending));
   assert.equal((await jorn('GET', '/api/dashboard?week=x')).body.error, 'invalid_week');
+});
+
+test('vakter fra ukemalen på helligdager flagges til leder avgjør dem; mine vakter framover', async () => {
+  const jorn = await client('jorn@x.no');
+  const ola = await client('ola@x.no');
+  const oid = db.prepare("SELECT id FROM users WHERE email = 'ola@x.no'").get().id;
+  await jorn('PUT', `/api/plan/templates/${oid}`, { rows: [5].map((d) => ({ weekday: d, start: '08:00', end: '16:00' })) }); // fredager
+  let d = (await jorn('GET', '/api/dashboard')).body;
+  const att = d.attention.find((a) => a.key === 'holiday_shifts');
+  assert.ok(att && att.count >= 1);              // 25.12. (fredag) og langfredag osv.
+  assert.equal(att.link, '#/plan?week=2026-W52');
+  const w = (await jorn('GET', '/api/plan/week?week=2026-W52')).body;
+  assert.equal(w.holidays[4], 'Første juledag');
+  // Leder bestemmer: fri 25.12. -> ikke lenger flagget for den dagen
+  await jorn('PUT', '/api/plan/shift', { user_id: oid, date: '2026-12-25', off: true });
+  d = (await jorn('GET', '/api/dashboard')).body;
+  const after = d.attention.find((a) => a.key === 'holiday_shifts');
+  assert.ok(!after || after.count === att.count - 1);
+
+  const mine = (await ola('GET', '/api/plan/mine?weeks=3')).body;
+  assert.equal(mine.weeks.length, 3);
+  assert.equal(mine.weeks[0].week, '2026-W52');
+  const fri = mine.weeks[0].days[4];
+  assert.equal(fri.holiday, 'Første juledag');
+  assert.ok(fri.shift.off);
+  assert.equal(mine.weeks[1].days[4].shift.start, '08:00');
+  assert.equal(mine.weeks[1].hours, 8);
 });
