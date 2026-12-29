@@ -509,3 +509,27 @@ a.wk-ev:hover .wk-ev-title { text-decoration: underline; }
 .ms-day.free .ms-date strong { font-weight: 400; color: var(--ink-2); }
 .ms-tasks { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; font-size: .9rem; }
 .ms-tasks a::before { content: '☐ '; color: var(--ink-2); }
+
+/* Såing */
+.sow-rows { display: flex; flex-direction: column; }
+.sow-headrow { display: flex; justify-content: space-between; font-size: .8rem; color: var(--ink-2); font-weight: 600; padding: 0 56px 4px 0; }
+.sow-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.sow-rows .sow-row:first-child { border-top: 0; }
+.sow-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sow-name strong { overflow-wrap: anywhere; line-height: 1.25; }
+.sow-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: .78rem; color: var(--ink-2); }
+.sow-p { color: var(--leaf-deep); font-variant-numeric: tabular-nums; }
+input.sow-v { min-width: 0; width: 100%; }
+.sow-ctl { display: flex; align-items: center; gap: 4px; }
+.sow-step { width: 40px; height: 44px; padding: 0; border-radius: 12px; background: var(--moss); color: var(--leaf-deep); font-size: 1.3rem; font-weight: 700; border: 0; }
+.sow-step:active { background: var(--leaf); color: #fff; }
+input.sow-n { width: 56px; text-align: center; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; padding-left: 4px; padding-right: 4px; }
+.sow-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 10px 0 6px; padding: 12px 14px; border-radius: 12px; background: var(--moss); }
+.sow-total strong { font-size: 1.25rem; color: var(--leaf-deep); }
+.sow-total .muted { margin-left: auto; }
+.sow-hist { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.sow-hist th, .sow-hist td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.sow-hist th:first-child { text-align: left; font-weight: 600; white-space: nowrap; position: sticky; left: 0; background: var(--surface); }
+.sow-hist thead th { color: var(--ink-2); font-weight: 600; }
+.sow-hist .cur { background: var(--moss); }
+.sow-hist tfoot th, .sow-hist tfoot td { font-weight: 700; border-bottom: 0; }

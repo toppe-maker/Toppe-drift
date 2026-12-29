@@ -1096,6 +1096,7 @@
         { href: '#/skjema?kind=sjekkliste', icon: 'check', label: t('checklists'), sub: t('checklists_sub'), badge: counts.flagged, badgeTone: 'bad' },
         { href: '#/mottak', icon: 'box', label: t('goods_receipt'), sub: t('goods_receipt_sub'), badge: dueNow || null },
         { href: '#/pakking', icon: 'leaf', label: t('packing'), sub: t('packing_sub'), badge: toPack || null },
+        { href: '#/saing', icon: 'sprout', tone: 'leaf', label: t('sow_title'), sub: t('sow_sub') },
       ]),
       listGroup(t('grp_journals'), [
         { href: '#/sproyting', icon: 'drop', label: t('spraying') },
@@ -2622,6 +2623,81 @@
       taskSection);
   }
 
+  // ---------- Såing: brett per salatsort per uke ----------
+  async function viewSowing() {
+    const w = qs().get('week') || '';
+    const d = await api('GET', '/api/sowing' + (w ? `?week=${w}` : ''));
+    const per = d.plants_per_tray;
+    const dd = (x) => `${Number(x.slice(8, 10))}.${Number(x.slice(5, 7))}.`;
+    const mon = d.monday;
+    const nav = h('div', { class: 'wk-nav' },
+      h('a', { class: 'wk-arrow', href: `#/saing?week=${d.prev}`, 'aria-label': t('wk_prev') }, '‹'),
+      h('div', { class: 'wk-title' }, h('h1', null, t('sow_title')), h('div', { class: 'wk-range' }, `${t('week').charAt(0).toUpperCase()}${t('week').slice(1)} ${Number(d.week.slice(6))} · ${dd(mon)}–${dd(addDays(mon, 6))}`)),
+      h('a', { class: 'wk-arrow', href: `#/saing?week=${d.next}`, 'aria-label': t('wk_next') }, '›'));
+    const dl = h('datalist', { id: 'sow_varieties' }, d.suggestions.map((v) => h('option', { value: v })));
+    const body = h('div', { class: 'sow-rows' });
+    const total = h('div', { class: 'sow-total' });
+    const fmt = (n) => num(n, 1);
+    const rows = [];
+    const recalc = () => {
+      let tr = 0;
+      for (const r of rows) { const n = Number(String(r.n.value).replace(',', '.')) || 0; tr += n; r.p.textContent = n ? `= ${(n * per).toLocaleString(LOC())} ${t('sow_plants')}` : ''; }
+      total.replaceChildren(h('span', null, t('sow_total')), h('strong', null, `${fmt(tr)} ${t('sow_trays_short')}`), h('span', { class: 'muted' }, `${(tr * per).toLocaleString(LOC())} ${t('sow_plants')}`));
+    };
+    const addRow = (variety = '', trays = '', last = null) => {
+      // Kjente sorter vises som tekst; nederste rad er alltid et tomt felt for en ny/egen sort.
+      const known = !!variety;
+      const v = known ? { value: variety } : h('input', { type: 'text', list: 'sow_varieties', placeholder: t('sow_variety_ph'), 'aria-label': t('sow_new_variety'), autocomplete: 'off', class: 'sow-v' });
+      const n = h('input', { type: 'text', inputmode: 'decimal', value: trays === '' ? '' : String(trays).replace('.', ','), placeholder: '–', 'aria-label': `${t('sow_trays')}${known ? ' ' + variety : ''}`, class: 'sow-n' });
+      const minus = h('button', { type: 'button', class: 'sow-step', 'aria-label': '−1' }, '−');
+      const plus = h('button', { type: 'button', class: 'sow-step', 'aria-label': '+1' }, '+');
+      const p = h('span', { class: 'sow-p' });
+      const step = (k) => { const x = Math.max(0, (Number(String(n.value).replace(',', '.')) || 0) + k); n.value = x ? String(x).replace('.', ',') : ''; recalc(); };
+      minus.addEventListener('click', () => step(-1)); plus.addEventListener('click', () => step(1));
+      n.addEventListener('input', recalc);
+      const row = { v, n, p };
+      if (!known) v.addEventListener('input', () => { if (rows[rows.length - 1] === row && v.value.trim()) addRow(); });
+      n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const i = rows.indexOf(row); (rows[i + 1] ? rows[i + 1].n : null)?.focus(); } });
+      rows.push(row);
+      body.append(h('div', { class: 'sow-row' + (known ? '' : ' new') },
+        h('div', { class: 'sow-name' }, known ? h('strong', null, variety) : v,
+          h('span', { class: 'sow-meta' }, last != null ? h('span', null, t('sow_last', { n: fmt(last) })) : null, p)),
+        h('div', { class: 'sow-ctl' }, minus, n, plus)));
+      recalc();
+    };
+    for (const r of d.rows) addRow(r.variety, r.trays, r.last_trays ?? null);
+    for (const u of d.usual) addRow(u.variety, '', u.last_trays);
+    addRow();
+
+    const msg = h('div');
+    const last = d.rows.slice().sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0];
+    const savedInfo = h('p', { class: 'small muted' }, last ? t('sow_saved_by', { who: last.by_name || '', when: fmtDT(last.updated_at) }) : t('sow_intro', { n: per }));
+    const save = h('button', { class: 'block' }, t('save'));
+    save.addEventListener('click', busy(save, async () => {
+      try {
+        const r = await api('PUT', '/api/sowing', { week: d.week, rows: rows.map((x) => ({ variety: x.v.value, trays: x.n.value })).filter((x) => x.variety.trim()) });
+        toast(t('saved')); msg.replaceChildren(); render();
+        return r;
+      } catch (err) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(err))); }
+    }));
+
+    let hist = null;
+    if (isMgr()) {
+      const hd = await api('GET', '/api/sowing/history?weeks=6');
+      hd.weeks.reverse(); hd.totals.reverse(); hd.rows.forEach((r) => r.trays.reverse());
+      hist = h('section', { class: 'card' }, h('h2', null, t('sow_history')),
+        hd.rows.length ? h('div', { class: 'shiftgrid-wrap' }, h('table', { class: 'sow-hist' },
+          h('thead', null, h('tr', null, h('th', null, t('sow_variety')), hd.weeks.map((x) => h('th', { class: x === d.week ? 'cur' : '' }, h('a', { href: `#/saing?week=${x}` }, Number(x.slice(6))))))),
+          h('tbody', null, hd.rows.map((r) => h('tr', null, h('th', null, r.variety), r.trays.map((n, i) => h('td', { class: hd.weeks[i] === d.week ? 'cur' : '' }, n ? fmt(n) : '·'))))),
+          h('tfoot', null, h('tr', null, h('th', null, t('sow_total')), hd.totals.map((n, i) => h('td', { class: hd.weeks[i] === d.week ? 'cur' : '' }, n ? fmt(n) : '–'))))))
+          : h('p', { class: 'muted' }, t('no_entries')),
+        h('p', { class: 'small muted' }, t('sow_hist_hint', { n: per })));
+    }
+    return layout('#/reg', backLink('#/reg', t('reg_title')), nav, dl,
+      h('section', { class: 'card sow' }, h('div', { class: 'sow-headrow' }, h('span', null, t('sow_variety')), h('span', null, t('sow_trays'))),
+        body, total, savedInfo, msg, save), hist);
+  }
+
   // ---------- Mine vakter framover (alle ansatte) ----------
   async function viewMyShifts() {
     const n = Number(qs().get('uker')) || 8;
@@ -2885,7 +2961,7 @@
     '/admin/skjema': viewAdminForms, '/admin/skjema/rediger': viewAdminFormEdit, '/admin/innsendinger': viewAdminSubmissions,
     '/admin/opplaering': viewAdminTraining, '/admin/plantevern': viewAdminProducts, '/admin/gjodselplaner': viewAdminPlans, '/admin/omrader': viewAdminAreas,
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
-    '/plan': viewPlan, '/mine-vakter': viewMyShifts, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
+    '/plan': viewPlan, '/mine-vakter': viewMyShifts, '/saing': viewSowing, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
     '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
   };
