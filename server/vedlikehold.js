@@ -62,6 +62,28 @@ const addMonths = (d, n) => {
 };
 const addInterval = (d, n, unit) => unit === 'day' ? addDays(d, n) : unit === 'week' ? addDays(d, 7 * n) : unit === 'month' ? addMonths(d, n) : addMonths(d, 12 * n);
 // Neste forekomst av MM-DD som er >= fra (eller > fra når strict)
+// Månedlig fast dag (1–31) eller siste arbeidsdag ('last'). Faller dagen på helg/helligdag, flyttes den til forrige arbeidsdag.
+const { isHoliday } = require('./holidays');
+const isWorkday = (d) => { const wd = new Date(d + 'T00:00:00Z').getUTCDay(); return wd !== 0 && wd !== 6 && !isHoliday(d); };
+const monthDue = (y, mo, rule) => { // mo: 1–12
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const day = rule === 'last' ? last : Math.min(Number(rule), last);
+  let d = `${y}-${String(mo).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  for (let i = 0; i < 10 && !isWorkday(d); i++) d = addDays(d, -1);
+  return d;
+};
+// Første forfall på eller etter `from` (strict: etter).
+const nextMonthly = (rule, from, strict = false) => {
+  let y = Number(from.slice(0, 4)), mo = Number(from.slice(5, 7));
+  for (let i = 0; i < 24; i++) {
+    const d = monthDue(y, mo, rule);
+    if (strict ? d > from : d >= from) return d;
+    mo++; if (mo > 12) { mo = 1; y++; }
+  }
+  return null;
+};
+const RE_MRULE = /^(last|[1-9]|[12][0-9]|3[01])$/;
+
 const nextYearly = (md, from, strict = false) => {
   const y = Number(from.slice(0, 4));
   for (const yy of [y, y + 1, y + 2]) {
@@ -156,7 +178,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
     if (area && !db.prepare('SELECT id FROM areas WHERE id = ?').get(area)) throw bad('invalid_area');
     const f = { title, description: str(g('description'), 3000), company, area_id: area, location_text: area ? null : str(g('location_text'), 120), responsible_id: resp,
       external: g('external') ? 1 : 0, vendor: str(g('vendor'), 200), vendor_contact: str(g('vendor_contact'), 200), kind,
-      every_n: null, every_unit: null, yearly_md: null, lead_days: Math.min(90, Math.max(0, Number(g('lead_days')) || 0)), next_due: null,
+      every_n: null, every_unit: null, yearly_md: null, month_rule: null, lead_days: Math.min(90, Math.max(0, Number(g('lead_days')) || 0)), next_due: null,
       rules_json: null, undo_title: null, estimate_hours: numOrNull(g('estimate_hours')), active: g('active') === undefined ? 1 : (g('active') ? 1 : 0) };
     if (f.estimate_hours != null && (f.estimate_hours < 0 || f.estimate_hours > 2000)) throw bad('invalid_number');
     if (!f.external) { f.vendor = f.vendor || null; }
@@ -164,8 +186,16 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
       f.every_n = Math.round(Number(g('every_n')));
       f.every_unit = g('every_unit');
       if (!(f.every_n >= 1 && f.every_n <= 365) || !['day', 'week', 'month', 'year'].includes(f.every_unit)) throw bad('invalid_interval');
-      f.next_due = g('next_due');
-      if (!RE_D.test(f.next_due || '')) throw bad('invalid_date');
+      const mr = g('month_rule');
+      if (mr && f.every_unit === 'month' && f.every_n === 1) {
+        // Fast dag i måneden / siste arbeidsdag: neste dato regnes ut (forrige arbeidsdag ved helg og helligdag).
+        if (!RE_MRULE.test(String(mr))) throw bad('invalid_date');
+        f.month_rule = String(mr);
+        f.next_due = m.month_rule === f.month_rule && m.next_due ? m.next_due : nextMonthly(f.month_rule, today());
+      } else {
+        f.next_due = g('next_due');
+        if (!RE_D.test(f.next_due || '')) throw bad('invalid_date');
+      }
     } else if (kind === 'yearly') {
       f.yearly_md = g('yearly_md');
       if (!RE_MD.test(f.yearly_md || '')) throw bad('invalid_date');
@@ -179,11 +209,12 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
     }
     return f;
   };
-  const COLS = ['title', 'description', 'company', 'area_id', 'location_text', 'responsible_id', 'external', 'vendor', 'vendor_contact', 'kind', 'every_n', 'every_unit', 'yearly_md',
+  const COLS = ['title', 'description', 'company', 'area_id', 'location_text', 'responsible_id', 'external', 'vendor', 'vendor_contact', 'kind', 'every_n', 'every_unit', 'yearly_md', 'month_rule',
     'lead_days', 'next_due', 'rules_json', 'undo_title', 'estimate_hours', 'active'];
 
   // ---------- Oppgaver i arbeidsplanen ----------
-  const scheduleText = (m) => m.kind === 'interval' ? `hver ${m.every_n > 1 ? m.every_n + '. ' : ''}${{ day: 'dag', week: 'uke', month: 'måned', year: 'år' }[m.every_unit]}`
+  const scheduleText = (m) => m.kind === 'interval' && m.month_rule ? (m.month_rule === 'last' ? 'siste arbeidsdag hver måned' : `den ${m.month_rule}. hver måned (forrige arbeidsdag ved helg/helligdag)`)
+    : m.kind === 'interval' ? `hver ${m.every_n > 1 ? m.every_n + '. ' : ''}${{ day: 'dag', week: 'uke', month: 'måned', year: 'år' }[m.every_unit]}`
     : m.kind === 'yearly' ? `hvert år ${Number(m.yearly_md.slice(3))}.${Number(m.yearly_md.slice(0, 2))}.` : m.kind === 'weather' ? 'værstyrt' : 'ved behov';
   const taskNotes = (m, extra) => [extra, m.description, m.external ? `Utføres av ekstern${m.vendor ? ': ' + m.vendor : ''}${m.vendor_contact ? ' (' + m.vendor_contact + ')' : ''}.` : null,
     `Vedlikehold (${scheduleText(m)}) – kvitter i appen når det er gjort.`].filter(Boolean).join('\n\n');
@@ -197,6 +228,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
 
   // Etter utført: neste dato for intervall og årlig.
   const advance = (m, doneDate) => {
+    if (m.kind === 'interval' && m.month_rule) return nextMonthly(m.month_rule, m.next_due && m.next_due > doneDate ? m.next_due : doneDate, true);
     if (m.kind === 'interval') {
       // Fast rytme fra satt dato (f.eks. frister den 15. annenhver måned), neste etter utført-datoen.
       let d = m.next_due || doneDate, guard = 0;

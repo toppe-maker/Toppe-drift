@@ -214,6 +214,9 @@ function migrate(db) {
   }
   const ftcols = db.prepare('PRAGMA table_info(form_templates)').all().map((c) => c.name);
   if (ftcols.length && !ftcols.includes('title_uk')) { db.exec('ALTER TABLE form_templates ADD COLUMN title_uk TEXT'); db.exec('ALTER TABLE form_templates ADD COLUMN intro_uk TEXT'); }
+  // Vedlikehold: fast dag i måneden / siste arbeidsdag
+  const micols = db.prepare('PRAGMA table_info(maint_items)').all().map((c) => c.name);
+  if (micols.length && !micols.includes('month_rule')) db.exec('ALTER TABLE maint_items ADD COLUMN month_rule TEXT');
   // Varemottak: merknad fra leverandøren per linje (f.eks. «Erstatter Sunorange»), PDF-er og reklamasjon.
   const dlcols = db.prepare('PRAGMA table_info(delivery_lines)').all().map((c) => c.name);
   if (dlcols.length && !dlcols.includes('supplier_note')) db.exec('ALTER TABLE delivery_lines ADD COLUMN supplier_note TEXT');

@@ -2041,7 +2041,8 @@
   const UNIT = (u, n) => t(`mu_${u}${n > 1 ? 's' : ''}`);
   const mdText = (md) => md ? new Date(2027, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(LOC(), { day: 'numeric', month: 'long' }) : '';
   const ruleText = (r) => r.kind === 'min_le' ? t('rule_min_txt', { temp: num(r.temp, 1), days: r.days }) : t('rule_max_txt', { temp: num(r.temp, 1), days: r.days });
-  const schedText = (m) => m.kind === 'interval' ? (m.every_n > 1 ? t('every_n', { n: m.every_n, unit: UNIT(m.every_unit, S.lang === 'no' ? 1 : m.every_n) }) : t('every_1', { unit: UNIT(m.every_unit, 1) }))
+  const schedText = (m) => m.kind === 'interval' && m.month_rule ? (m.month_rule === 'last' ? t('mr_last_txt') : t('mr_day_txt', { n: m.month_rule }))
+    : m.kind === 'interval' ? (m.every_n > 1 ? t('every_n', { n: m.every_n, unit: UNIT(m.every_unit, S.lang === 'no' ? 1 : m.every_n) }) : t('every_1', { unit: UNIT(m.every_unit, 1) }))
     : m.kind === 'yearly' ? t('every_year_on', { date: mdText(m.yearly_md) })
     : m.kind === 'weather' ? m.rules.map(ruleText).join(` ${t('or')} `) : t('mk_none');
   const maintStatus = (m, today) => {
@@ -2183,6 +2184,13 @@
     const en = h('input', { id: 'me_n', value: m.every_n || 1, inputmode: 'numeric', class: 'ol-qty' });
     const eu = h('select', { id: 'me_u', 'aria-label': t('unit') }, ['day', 'week', 'month', 'year'].map((u) => h('option', { value: u }, UNIT(u, 2)))); eu.value = m.every_unit || 'month';
     const nd = h('input', { id: 'me_nd', type: 'date', value: m.next_due || todayStr() });
+    const mr = h('select', { id: 'me_mr' }, h('option', { value: '' }, t('mr_none')), h('option', { value: 'last' }, t('mr_last')),
+      Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1) }, t('mr_day', { n: i + 1 }))));
+    mr.value = m.month_rule || '';
+    const mrWrap = field('me_mr', t('mr_label'), mr, t('mr_hint'));
+    const ndWrap = field('me_nd', t('next_time'), nd, t('interval_hint'));
+    const syncMr = () => { const monthly = eu.value === 'month' && Number(en.value) === 1; mrWrap.classList.toggle('hidden', !monthly); ndWrap.classList.toggle('hidden', monthly && !!mr.value); };
+    [mr, eu].forEach((x) => x.addEventListener('change', syncMr)); en.addEventListener('input', syncMr);
     const ruleBox = h('div', { class: 'stack' });
     const addRule = (r = { kind: 'min_le', temp: -3, days: 1 }) => {
       const k = h('select', { 'aria-label': t('condition') }, h('option', { value: 'min_le' }, t('rule_min')), h('option', { value: 'max_ge' }, t('rule_max'))); k.value = r.kind;
@@ -2201,14 +2209,14 @@
     const panes = {
       yearly: h('div', { class: 'field' }, h('label', { for: 'me_ym' }, t('date_each_year')), h('div', { class: 'row nowrap' }, yday, ymon)),
       interval: h('div', { class: 'stack' }, h('div', { class: 'field' }, h('label', { for: 'me_n' }, t('every')), h('div', { class: 'row nowrap' }, en, eu)),
-        field('me_nd', t('next_time'), nd, t('interval_hint'))),
+        mrWrap, ndWrap),
       weather: h('div', { class: 'stack' }, h('p', { class: 'small muted' }, t('weather_rules_hint')), ruleBox, addR, field('me_un', t('when_turns_task'), undo, t('when_turns_hint'))),
       none: h('p', { class: 'small muted' }, t('mk_none_hint')),
     };
     const paneBox = h('div');
     const leadWrap = field('me_ld', t('lead_days'), lead, t('lead_days_hint'));
     const showPane = () => { paneBox.replaceChildren(panes[kind.value]); leadWrap.classList.toggle('hidden', !['yearly', 'interval'].includes(kind.value)); };
-    kind.addEventListener('change', showPane); showPane();
+    kind.addEventListener('change', showPane); showPane(); syncMr();
     const ph = photoInput('me_p', true, { initial: m.photo_ids, camera: false });
     const act = h('input', { type: 'checkbox', checked: !!m.active });
     const save = h('button', { class: 'big' }, t('save'));
@@ -2219,7 +2227,8 @@
         responsible_id: resp.value ? Number(resp.value) : null, external: ext.checked, vendor: vendor.value, vendor_contact: vcont.value,
         kind: kind.value, lead_days: Number(lead.value) || 0, active: act.checked, photo_ids: ph.get() };
       if (kind.value === 'yearly') body.yearly_md = `${ymon.value}-${pad(Math.min(31, Math.max(1, Number(yday.value) || 1)))}`;
-      if (kind.value === 'interval') Object.assign(body, { every_n: Number(en.value), every_unit: eu.value, next_due: nd.value });
+      if (kind.value === 'interval') Object.assign(body, { every_n: Number(en.value), every_unit: eu.value, next_due: nd.value,
+        month_rule: eu.value === 'month' && Number(en.value) === 1 && mr.value ? mr.value : null });
       if (kind.value === 'weather') Object.assign(body, { rules: [...ruleBox.children].map((r) => r._get()), undo_title: undo.value });
       const r = m.id ? await api('PATCH', `/api/maint/${m.id}`, body) : await api('POST', '/api/maint', body);
       toast(t('saved')); go(`#/vedlikehold/vis?id=${r.item.id}`);

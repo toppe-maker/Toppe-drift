@@ -161,3 +161,21 @@ test('vedlikehold: værstyrt – kulde og varme, og når været snur', async () 
   assert.equal(tasksFor(warm.id).length, 1);
   assert.equal((await jorn('GET', '/api/maint')).body.items.find((x) => x.id === warm.id).weather_active, 1);
 });
+
+test('vedlikehold: fast dag i måneden og siste arbeidsdag, flyttes til forrige arbeidsdag', async () => {
+  const jorn = await client('jorn@x.no');
+  clock = '2027-07-20T08:00';
+  const a = (await jorn('POST', '/api/maint', { title: 'Lønn Kristofer', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: '25', lead_days: 2 })).body.item;
+  assert.equal(a.next_due, '2027-07-23');          // 25.7.2027 er søndag → fredag 23.
+  const b = (await jorn('POST', '/api/maint', { title: 'Lønn resten', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: 'last' })).body.item;
+  assert.equal(b.next_due, '2027-07-30');          // 31.7.2027 er lørdag → fredag 30.
+  await jorn('POST', `/api/maint/${a.id}/done`, { date: '2027-07-23' });
+  assert.equal((await jorn('GET', `/api/maint/${a.id}`)).body.item.next_due, '2027-08-25');
+  await jorn('POST', `/api/maint/${b.id}/done`, { date: '2027-07-30' });
+  assert.equal((await jorn('GET', `/api/maint/${b.id}`)).body.item.next_due, '2027-08-31');
+  // Helligdag: 1. og 2. juledag – 25.12.2027 er lørdag → 24.12.
+  clock = '2027-12-01T08:00';
+  const c = (await jorn('POST', '/api/maint', { title: 'Lønn des', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: '25' })).body.item;
+  assert.equal(c.next_due, '2027-12-24');
+  assert.equal((await jorn('POST', '/api/maint', { title: 'x', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: '32' })).body.error, 'invalid_date');
+});
