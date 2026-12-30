@@ -428,7 +428,11 @@
       if (x.assignees.length > 1) sel.prepend(h('option', { value: '__multi', selected: true }, x.assignees.map((a) => first(a.name)).join(', ')));
       sel.addEventListener('change', async () => {
         if (sel.value === '__multi') return;
-        try { await api('PATCH', `/api/tasks/${x.id}`, { user_ids: sel.value ? [Number(sel.value)] : [] }); toast(t('saved')); render(); }
+        try {
+          if (x.type === 'maint_due') await api('PATCH', `/api/maint/${x.id}`, { responsible_id: sel.value ? Number(sel.value) : null });
+          else await api('PATCH', `/api/tasks/${x.id}`, { user_ids: sel.value ? [Number(sel.value)] : [] });
+          toast(t('saved')); render();
+        }
         catch (err) { toast(errText(err), true); }
       });
       return sel;
@@ -437,9 +441,9 @@
       h('span', { class: 'wk-ev-ico tone-' + (x.type === 'task' ? 'ink' : 'pollen') }, icon(x.type === 'task' ? 'check' : 'gear')),
       h('a', { href: x.link, class: 'wk-task-t' }, h('span', { class: 'wk-ev-title' }, x.title),
         h('span', { class: 'wk-ev-sub' + (x.overdue ? ' late' : '') }, [x.date ? DS(x.date) : t('wk_during'), x.overdue ? t('wk_overdue', { d: dd(x.due) }) : null, x.vendor].filter(Boolean).join(' · '))),
-      x.done ? h('span', { class: 'badge ok' }, '✓') : (x.type !== 'maint_due' && isAdmin() ? assignSel(x) : h('span', { class: 'small muted' }, x.assignees.map((a) => first(a.name)).join(', ') || t('wk_unassigned'))));
+      x.done ? h('span', { class: 'badge ok' }, '✓') : (isAdmin() ? assignSel(x) : h('span', { class: 'small muted' }, x.assignees.map((a) => first(a.name)).join(', ') || t('wk_unassigned'))));
     const open = d.todo.filter((x) => !x.done);
-    const mine = open.filter((x) => x.assignees.some((a) => a.user_id === meId || (!a.user_id && a.name === S.user.name)));
+    const mine = open.filter((x) => x.assignees.some((a) => a.user_id === meId));
     const unassigned = open.filter((x) => !x.assignees.length);
     const others = open.filter((x) => !mine.includes(x) && !unassigned.includes(x));
     const doneN = d.todo.filter((x) => x.done).length;

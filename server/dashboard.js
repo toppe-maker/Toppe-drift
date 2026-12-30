@@ -32,13 +32,13 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deli
     const todo = tasks.map((tk) => ({ type: tk.maint_id ? 'maint' : 'task', id: tk.id, title: tk.title, date: tk.date || null, done: !!tk.done_at,
       assignees: tk.assignees.map((a) => ({ user_id: a.user_id, name: a.name })), link: `#/oppgave?id=${tk.id}` }));
     // Vedlikehold og frister som forfaller denne uka (eller er på etterskudd) uten oppgave i planen ennå
-    const maint = db.prepare(`SELECT m.id, m.title, m.next_due, m.open_task_id, m.external, m.vendor, u.name AS responsible FROM maint_items m
+    const maint = db.prepare(`SELECT m.id, m.title, m.next_due, m.open_task_id, m.external, m.vendor, m.responsible_id, u.name AS responsible FROM maint_items m
       LEFT JOIN users u ON u.id = m.responsible_id WHERE m.active = 1 AND m.next_due IS NOT NULL AND m.next_due <= ? ORDER BY m.next_due`).all(sun);
     for (const m of maint) {
       if (m.open_task_id && tasks.some((tk) => tk.id === m.open_task_id)) continue;
       const overdue = m.next_due < mon;
       todo.push({ type: 'maint_due', id: m.id, title: m.title, date: overdue ? null : m.next_due, overdue, due: m.next_due, done: false,
-        assignees: m.responsible ? [{ user_id: null, name: m.responsible }] : [], vendor: m.external ? m.vendor : null, link: `#/vedlikehold/vis?id=${m.id}` });
+        assignees: m.responsible ? [{ user_id: m.responsible_id, name: m.responsible }] : [], vendor: m.external ? m.vendor : null, link: `#/vedlikehold/vis?id=${m.id}` });
     }
     const delivRows = db.prepare(`SELECT * FROM deliveries WHERE (week = ? OR expected_date BETWEEN ? AND ?) ORDER BY expected_date, id`).all(w, mon, sun);
     const delivs = delivRows.map((d0) => {
