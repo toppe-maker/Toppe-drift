@@ -582,3 +582,38 @@ select.wk-assign { width: auto; max-width: 9.5rem; min-height: 40px; padding: 6p
 .wk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wk-chip { padding: 5px 10px; border-radius: 999px; background: var(--stone-soft); font-size: .88rem; }
 .wk-chip strong { color: var(--leaf-deep); }
+
+/* Vær */
+@media (min-width: 1000px) { .wk-board > .wk-wx { grid-column: 1 / -1; } }
+.wxf-head { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px; }
+.wxf-key { flex: 1 1 150px; display: flex; flex-direction: column; padding: 10px 14px; border-radius: 12px; background: var(--stone-soft); }
+.wxf-key span { font-size: .82rem; color: var(--ink-2); }
+.wxf-key strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.wxf-key.frost { background: var(--sky-soft); } .wxf-key.frost strong { color: var(--sky); }
+.wxf-key.windy { background: var(--pollen-soft); } .wxf-key.storm { background: #fbe9ec; } .wxf-key.storm strong { color: var(--berry); }
+.wxf-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.wxf-day { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border-radius: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.wxf-day.today { background: var(--moss); }
+.wxf-dn { font-weight: 600; font-size: .85rem; }
+.wxf-sym { font-size: 1.5rem; line-height: 1.2; }
+.wxf-max { font-weight: 700; }
+.wxf-night { display: flex; flex-direction: column; font-size: .9rem; } .wxf-night small { color: var(--ink-2); font-size: .68rem; }
+.wxf-night.frost { color: var(--sky); font-weight: 700; }
+.wxf-wind { font-size: .9rem; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: center; }
+.wxf-wind small { color: var(--ink-2); }
+.wxf-wind.windy { color: #7a5600; font-weight: 700; } .wxf-wind.storm { color: var(--berry); font-weight: 700; }
+.wxf-dir { display: inline-block; font-size: .8rem; color: var(--ink-2); }
+.wxf-rain { font-size: .75rem; color: var(--sky); }
+/* Klima */
+.clim-site + .clim-site { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.clim-site h3 { margin: 0 0 6px; font-size: 1rem; }
+.clim-t { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.clim-t th, .clim-t td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.clim-t th:first-child { text-align: left; font-weight: 600; }
+.clim-t th small { display: block; font-weight: 400; color: var(--ink-2); font-size: .72rem; }
+.clim-t thead th { font-size: .8rem; color: var(--ink-2); font-weight: 600; }
+.clim-t tr.ute th, .clim-t tr.ute td { background: var(--stone-soft); }
+.clim-t td.frost { color: var(--sky); font-weight: 700; }
+.clim-rad { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.clim-rad span { color: var(--ink-2); }
+.wxf-days, .wxf-days * { text-transform: none; }

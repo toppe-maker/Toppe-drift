@@ -3,7 +3,7 @@
 const RE_W = /^\d{4}-W\d{2}$/;
 const { holidayName } = require('./holidays');
 
-function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deliveryOut }) {
+function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deliveryOut, climate }) {
   const parse = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
 
   route('GET', '/api/dashboard', async (ctx) => {
@@ -115,7 +115,15 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deli
       return { template_id: tp.id, title_no: tp.title_no, title_en: tp.title_en, title_uk: tp.title_uk, done, missing, expiring, total: staff.length };
     });
 
+    // Vær på Toppe: de neste 5 dagene fra i dag (MET Norway, hentes hver 3. time)
+    let wx = null; try { wx = JSON.parse((db.prepare("SELECT value FROM settings WHERE key = 'weather_cache'").get() || {}).value || 'null'); } catch { wx = null; }
+    const weather = wx && wx.days ? { fetched_at: wx.fetched_at, error: wx.error || null, days: wx.days.filter((x) => x.date >= t0).slice(0, 5) } : null;
+    // Klima fra HortiMaX for uka (til og med i dag)
+    const climTo = sun < t0 ? sun : t0;
+    const clim = mon <= t0 ? climate.summary(mon, climTo) : [];
+
     return {
+      weather, climate: clim, climate_to: climTo,
       week: w, dates, holidays: dates.map(holidayName), today: t0, prev: isoWeek(calc.addDays(mon, -7)), next: isoWeek(calc.addDays(mon, 7)),
       people: working, not_planned: people.filter((p) => !working.includes(p) && p.role !== 'plukker').map((p) => p.name), per_day: perDay,
       days, week_items: weekItems, attention, training, todo, salad, standing, deliveries: delivs, courses, next_week: nextW, husk, sowing,

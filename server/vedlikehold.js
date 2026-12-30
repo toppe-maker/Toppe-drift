@@ -95,21 +95,40 @@ const nextYearly = (md, from, strict = false) => {
 };
 
 // ---------- Vær ----------
-// Daglig min/maks (lokal dato i Norge) fra MET Norway Locationforecast «compact».
+// Daglig min/maks, natt-temperatur, vind, vindkast og nedbør (lokal dato i Norge) fra MET Norway Locationforecast «complete».
 function dailyFromMet(json) {
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const hourOf = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', hourCycle: 'h23' });
   const days = {};
+  const get = (d) => days[d] || (days[d] = { date: d, min: Infinity, max: -Infinity, night_min: null, wind_max: null, gust_max: null, wind_dir: null, precip: 0, symbol: null, symbol_h: 99 });
+  const nextDay = (d) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
   for (const ts of (json && json.properties && json.properties.timeseries) || []) {
-    const v = ts.data && ts.data.instant && ts.data.instant.details && ts.data.instant.details.air_temperature;
+    const det = ts.data && ts.data.instant && ts.data.instant.details;
+    const v = det && det.air_temperature;
     if (typeof v !== 'number') continue;
-    const d = fmt.format(new Date(ts.time));
-    const o = days[d] || (days[d] = { date: d, min: v, max: v, n: 0 });
-    o.min = Math.min(o.min, v); o.max = Math.max(o.max, v); o.n++;
+    const t = new Date(ts.time);
+    const d = fmt.format(t); const hr = Number(hourOf.format(t));
+    const o = get(d);
+    o.min = Math.min(o.min, v); o.max = Math.max(o.max, v);
     // ta også med prognosen for neste 6 timer (min/maks) når den finnes
     const n6 = ts.data.next_6_hours && ts.data.next_6_hours.details;
     if (n6) { if (typeof n6.air_temperature_min === 'number') o.min = Math.min(o.min, n6.air_temperature_min); if (typeof n6.air_temperature_max === 'number') o.max = Math.max(o.max, n6.air_temperature_max); }
+    // Natt til dagen: kl. 20 kvelden før til kl. 08 samme dag
+    const nightOf = hr >= 20 ? nextDay(d) : hr < 8 ? d : null;
+    if (nightOf) { const n = get(nightOf); n.night_min = n.night_min == null ? v : Math.min(n.night_min, v); }
+    if (typeof det.wind_speed === 'number' && (o.wind_max == null || det.wind_speed > o.wind_max)) { o.wind_max = det.wind_speed; o.wind_dir = det.wind_from_direction ?? null; }
+    if (typeof det.wind_speed_of_gust === 'number') o.gust_max = Math.max(o.gust_max ?? 0, det.wind_speed_of_gust);
+    const n1 = ts.data.next_1_hours, n6s = ts.data.next_6_hours;
+    if (n1 && n1.details && typeof n1.details.precipitation_amount === 'number') o.precip += n1.details.precipitation_amount;
+    else if (!o.n1seen && n6s && n6s.details && typeof n6s.details.precipitation_amount === 'number' && hr % 6 === 0) o.precip += n6s.details.precipitation_amount;
+    if (n1) o.n1seen = true;
+    const sym = (n6s && n6s.summary && n6s.summary.symbol_code) || (n1 && n1.summary && n1.summary.symbol_code);
+    if (sym && Math.abs(hr - 12) < Math.abs(o.symbol_h - 12)) { o.symbol = sym; o.symbol_h = hr; }
   }
-  return Object.values(days).sort((a, b) => (a.date < b.date ? -1 : 1)).map(({ date, min, max }) => ({ date, min: Math.round(min * 10) / 10, max: Math.round(max * 10) / 10 }));
+  const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
+  return Object.values(days).filter((o) => Number.isFinite(o.min)).sort((a, b) => (a.date < b.date ? -1 : 1))
+    .map((o) => ({ date: o.date, min: r1(o.min), max: r1(o.max), night_min: r1(o.night_min), wind_max: r1(o.wind_max), gust_max: r1(o.gust_max),
+      wind_dir: o.wind_dir == null ? null : Math.round(o.wind_dir), precip: r1(o.precip), symbol: o.symbol }));
 }
 
 // Lengste sammenhengende rekke dager (fra i dag og framover) der regelen slår til.
@@ -138,7 +157,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
   async function fetchWeather() {
     const { lat, lon } = pos();
     try {
-      const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`, {
+      const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`, {
         headers: { 'User-Agent': 'toppe-drift/1.0 (drift.toppegartneri.no)' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('http_' + r.status);
       const days = dailyFromMet(await r.json());

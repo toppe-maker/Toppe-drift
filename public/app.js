@@ -492,10 +492,50 @@
         h('div', { class: 'wk-chips' }, d.sowing.rows.map((r) => h('span', { class: 'wk-chip' }, r.variety, ' ', h('strong', null, num(r.trays, 1)))))]
         : h('p', { class: 'muted' }, t('wk_no_sowing')));
 
+    // Vær på Toppe – neste 5 dager
+    const SYM = [[/thunder/, '⛈'], [/snow/, '🌨'], [/sleet/, '🌨'], [/heavyrain/, '🌧'], [/lightrain/, '🌦'], [/rain/, '🌧'], [/fog/, '🌫'], [/partlycloudy/, '⛅'], [/fair/, '🌤'], [/cloudy/, '☁️'], [/clearsky_night/, '🌙'], [/clearsky/, '☀️']];
+    const sym = (c) => { const m = SYM.find(([re]) => re.test(c || '')); return m ? m[1] : '·'; };
+    const deg = (v) => (v == null ? '–' : `${num(v, 1)}°`);
+    const dayShort = (x) => (x === d.today ? t('wk_today') : dn[(new Date(x + 'T12:00:00').getDay() + 6) % 7]);
+    let weatherCard = null;
+    if (d.weather && d.weather.days.length) {
+      const wd = d.weather.days;
+      const cold = wd.filter((x) => x.night_min != null).sort((a, b) => a.night_min - b.night_min)[0];
+      const windy = wd.filter((x) => x.wind_max != null).sort((a, b) => b.wind_max - a.wind_max)[0];
+      const arrow = (dir) => { const e = h('span', { class: 'wxf-dir', 'aria-hidden': 'true' }, '↓'); if (dir != null) e.style.transform = `rotate(${dir}deg)`; return e; };
+      weatherCard = h('section', { class: 'card wk-wx' }, h('div', { class: 'spread' }, h('h2', null, t('wx_title')), h('span', { class: 'small muted' }, t('wx_source'))),
+        h('div', { class: 'wxf-head' },
+          cold ? h('div', { class: 'wxf-key' + (cold.night_min < 0 ? ' frost' : '') }, h('span', null, t('wx_coldest_night')), h('strong', null, deg(cold.night_min)), h('span', null, t('wx_night_to', { d: dayShort(cold.date).toLowerCase() }))) : null,
+          windy ? h('div', { class: 'wxf-key' + (windy.wind_max >= 15 ? ' storm' : windy.wind_max >= 10 ? ' windy' : '') }, h('span', null, t('wx_strongest_wind')), h('strong', null, `${num(windy.wind_max, 1)} m/s`),
+            h('span', null, [windy.gust_max != null ? t('wx_gust', { n: num(windy.gust_max, 1) }) : null, dayShort(windy.date).toLowerCase()].filter(Boolean).join(' · '))) : null),
+        h('div', { class: 'wxf-days' }, wd.map((x) => h('div', { class: 'wxf-day' + (x.date === d.today ? ' today' : '') },
+          h('span', { class: 'wxf-dn' }, dayShort(x.date)), h('span', { class: 'wxf-sym', title: x.symbol || '' }, sym(x.symbol)),
+          h('span', { class: 'wxf-max' }, deg(x.max)),
+          h('span', { class: 'wxf-night' + (x.night_min != null && x.night_min < 0 ? ' frost' : '') }, h('small', null, t('wx_night')), deg(x.night_min)),
+          h('span', { class: 'wxf-wind' + (x.wind_max >= 15 ? ' storm' : x.wind_max >= 10 ? ' windy' : '') }, arrow(x.wind_dir), x.wind_max != null ? num(x.wind_max, 0) : '–',
+            x.gust_max != null ? h('small', null, `(${num(x.gust_max, 0)})`) : null),
+          x.precip ? h('span', { class: 'wxf-rain' }, `${num(x.precip, 1)} mm`) : h('span', { class: 'wxf-rain muted' }, '–')))),
+        h('p', { class: 'small muted' }, t('wx_legend'), d.weather.fetched_at ? ` · ${t('wx_updated', { t: fmtDT(d.weather.fetched_at) })}` : ''));
+    }
+
+    // Klima fra HortiMaX
+    const SITE = { toppe: 'Toppe Gartneri', baergen: 'Bærgen' };
+    const climateCard = h('section', { class: 'card wk-clim' }, h('h2', null, t('clim_title')),
+      h('p', { class: 'small muted' }, t('clim_period', { from: dd(d.dates[0]), to: dd(d.climate_to || d.dates[6]) })),
+      d.climate.length ? d.climate.map((c) => h('div', { class: 'clim-site' }, h('h3', null, SITE[c.site] || c.site),
+        h('table', { class: 'clim-t' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, t('clim_min')), h('th', null, t('clim_max')))),
+          h('tbody', null, c.areas.map((a) => h('tr', { class: a.area === 'Ute' ? 'ute' : '' }, h('th', null, a.area === 'Ute' ? t('clim_outside') : a.area,
+            !a.daily_days && a.readings ? h('small', null, t('clim_n', { n: a.readings })) : null),
+            h('td', { class: a.min != null && a.min < 0 ? 'frost' : '' }, deg(a.min)), h('td', null, deg(a.max)))))),
+        h('div', { class: 'clim-rad' }, h('span', null, t('clim_rad')), h('strong', null, c.radiation_sum != null ? `${num(c.radiation_sum, 0)} J/cm²` : '–'),
+          c.radiation_sum != null ? h('small', { class: 'muted' }, t('clim_rad_days', { n: c.radiation_days })) : null),
+        c.last_reading ? h('p', { class: 'small muted' }, t('clim_last', { t: `${dd(c.last_reading.slice(0, 10))} ${c.last_reading.slice(11, 16)}` })) : null))
+        : h('p', { class: 'muted' }, t('clim_none')));
+
     return layout('#/admin', nav,
       isThis ? null : h('p', null, h('a', { href: '#/uke', class: 'small' }, t('wk_this'))),
       att,
-      h('div', { class: 'wk-board' }, salad, h('div', { class: 'wk-stack' }, plants, courses), who, tasksCard, husk, sow),
+      h('div', { class: 'wk-board' }, weatherCard, salad, h('div', { class: 'wk-stack' }, plants, courses), who, tasksCard, husk, sow, climateCard),
       h('div', { class: 'wk-cols' }, agenda, training));
   }
 
@@ -1881,7 +1921,7 @@
   async function viewAdminKeys() {
     const keys = (await api('GET', '/api/api-keys')).keys;
     const name = h('input', { id: 'ak_name', placeholder: t('key_name_ph') });
-    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')), h('option', { value: 'translate' }, t('key_translate')), h('option', { value: 'calendar' }, t('key_calendar')));
+    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')), h('option', { value: 'translate' }, t('key_translate')), h('option', { value: 'calendar' }, t('key_calendar')), h('option', { value: 'climate' }, t('key_climate')));
     const shown = h('div');
     const create = h('button', null, t('create_key'));
     create.addEventListener('click', busy(create, async () => {
@@ -1898,7 +1938,7 @@
       h('div', { class: 'card' }, keys.length ? h('ul', { class: 'list' }, keys.map((k) => {
         const rv = h('button', { class: 'ghost' }, t('revoke'));
         rv.addEventListener('click', busy(rv, async () => { if (!confirm(t('revoke_confirm'))) return; await api('DELETE', `/api/api-keys/${k.id}`); render(); }));
-        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : k.scope === 'translate' ? t('key_translate') : k.scope === 'calendar' ? t('key_calendar') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
+        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : k.scope === 'translate' ? t('key_translate') : k.scope === 'calendar' ? t('key_calendar') : k.scope === 'climate' ? t('key_climate') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
           k.revoked ? h('span', { class: 'badge' }, t('revoked')) : rv);
       })) : h('p', { class: 'muted' }, t('no_entries'))));
   }

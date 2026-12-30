@@ -50,7 +50,14 @@ test('datohjelpere og MET-data', () => {
     { time: '2027-01-11T06:00:00Z', data: { instant: { details: { air_temperature: -4.4 } }, next_6_hours: { details: { air_temperature_min: -5.1, air_temperature_max: -1 } } } },
     { time: '2027-01-11T12:00:00Z', data: { instant: { details: { air_temperature: 1.2 } } } } ] } };
   // 22:00Z 10.1. = 23:00 norsk tid samme dag
-  assert.deepEqual(dailyFromMet(met), [{ date: '2027-01-10', min: -2, max: -2 }, { date: '2027-01-11', min: -5.1, max: 1.2 }]);
+  assert.deepEqual(dailyFromMet(met).map(({ date, min, max }) => ({ date, min, max })), [{ date: '2027-01-10', min: -2, max: -2 }, { date: '2027-01-11', min: -5.1, max: 1.2 }]);
+  // Natt til 11.1.: målinger fra kl. 20 kvelden før til kl. 08 (kl. 23 = -2, kl. 07 = -4,4)
+  const met2 = { properties: { timeseries: [
+    { time: '2027-01-10T22:00:00Z', data: { instant: { details: { air_temperature: -2, wind_speed: 4, wind_speed_of_gust: 7, wind_from_direction: 200 } }, next_1_hours: { summary: { symbol_code: 'cloudy' }, details: { precipitation_amount: 0.4 } } } },
+    { time: '2027-01-11T06:00:00Z', data: { instant: { details: { air_temperature: -4.4, wind_speed: 3 } }, next_1_hours: { summary: { symbol_code: 'clearsky_night' }, details: { precipitation_amount: 0 } } } },
+    { time: '2027-01-11T12:00:00Z', data: { instant: { details: { air_temperature: 1.2, wind_speed: 11.3, wind_speed_of_gust: 17.9, wind_from_direction: 270 } }, next_1_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: 1.5 } } } } ] } };
+  const d11 = dailyFromMet(met2).find((x) => x.date === '2027-01-11');
+  assert.deepEqual([d11.night_min, d11.wind_max, d11.gust_max, d11.wind_dir, d11.precip, d11.symbol], [-4.4, 11.3, 17.9, 270, 1.5, 'rain']);
 });
 
 test('vedlikehold: intervall, kvittering via oppgave og direkte, hopp over', async () => {

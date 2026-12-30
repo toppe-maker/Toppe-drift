@@ -111,3 +111,23 @@ test('vakter fra ukemalen på helligdager flagges til leder avgjør dem; mine va
   assert.equal(mine.weeks[1].days[4].shift.start, '08:00');
   assert.equal(mine.weeks[1].hours, 8);
 });
+
+test('ukeoversikt: vær neste 5 dager og klima fra HortiMaX', async () => {
+  const jorn = await client('jorn@x.no');
+  const days = ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26']
+    .map((date, i) => ({ date, min: -i, max: 3, night_min: -i - 1, wind_max: 5 + i, gust_max: 9 + i, precip: 1, symbol: 'cloudy' }));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('weather_cache', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ fetched_at: '2026-12-21 09:00:00', days }));
+  const k = await jorn('POST', '/api/api-keys', { name: 'HortiMaX', scope: 'climate' });
+  const post = (b) => fetch(base + '/api/integration/climate', { method: 'POST', headers: { authorization: 'Bearer ' + k.body.token, 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+  assert.deepEqual(await post({ readings: [
+    { site: 'toppe', area: 'Avd. 1', ts: '2026-12-21 09:00', temp: 12.4, rh: 70 }, { site: 'toppe', area: 'Avd. 1', ts: '2026-12-21 12:00', temp: 15.1 },
+    { site: 'toppe', area: 'Ute', ts: '2026-12-21 09:00', temp: -3.2, radiation: 12 }, { site: 'baergen', area: 'Avd. 2', ts: '2026-12-21 09:00', temp: 8 }],
+    daily: [{ site: 'toppe', area: 'Avd. 1', date: '2026-12-21', temp_min: 10.9, temp_max: 16.0 }, { site: 'toppe', area: 'Ute', date: '2026-12-21', radiation_sum: 85 }] }), { readings: 4, daily: 2 });
+  assert.equal((await post({ readings: [{ site: 'x', area: 'A', ts: '2026-12-21 09:00' }] })).error, 'invalid_reading');
+  const d = (await jorn('GET', '/api/dashboard')).body;
+  assert.deepEqual(d.weather.days.map((x) => x.date), ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']);
+  const t = d.climate.find((x) => x.site === 'toppe');
+  assert.deepEqual(t.areas.map((a) => [a.area, a.min, a.max]), [['Avd. 1', 10.9, 16], ['Ute', -3.2, -3.2]]);
+  assert.equal(t.radiation_sum, 85);
+  assert.equal(d.climate.find((x) => x.site === 'baergen').areas[0].max, 8);
+});
