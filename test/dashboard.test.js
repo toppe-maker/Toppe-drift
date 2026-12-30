@@ -61,7 +61,7 @@ test('ukeoversikt: salatordre og faste bestillinger, planteleveranser, kurs, hus
   db.prepare("INSERT INTO order_lines (order_id, product_id, qty_ordered) VALUES (1, 1, 4)").run();
   db.prepare("INSERT INTO deliveries (title, supplier, week, expected_date, status) VALUES ('LOG 7', 'LOG', '2026-W52', '2026-12-21', 'ventet')").run();
   const did = db.prepare("SELECT id FROM deliveries WHERE title = 'LOG 7'").get().id;
-  db.prepare("INSERT INTO delivery_lines (delivery_id, name, unit, qty_ordered) VALUES (?, 'Viola', 'stk', 285), (?, 'Torv', 'sekk', 10)").run(did, did);
+  db.prepare("INSERT INTO delivery_lines (delivery_id, name, unit, qty_ordered) VALUES (?, 'Viola', 'stk', 285), (?, 'Torv', 'sekk', 10), (?, 'Lobelia', 'rc', 106), (?, 'Salat Alzevir', 'pk à 5K', 1)").run(did, did, did, did);
   db.prepare("INSERT INTO sowing (week, variety, trays) VALUES ('2026-W51', 'Danstar', 6), ('2026-W51', 'Mizuna', 1.5)").run();
   const k = await jorn('POST', '/api/api-keys', { name: 'Kurs', scope: 'calendar' });
   const integ = (b) => fetch(base + '/api/integration/calendar', { method: 'POST', headers: { authorization: 'Bearer ' + k.body.token, 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
@@ -75,8 +75,8 @@ test('ukeoversikt: salatordre og faste bestillinger, planteleveranser, kurs, hus
   assert.deepEqual(d.standing.map((x) => x.name), ['Måkestad']);
   assert.deepEqual(d.standing[0].lines.map((l) => [l.name, l.qty]), [['Kasse salatmix', 30], ['Salat Mini (Mirabelle)', null]]);
   const dl = d.deliveries.find((x) => x.title === 'LOG 7');
-  assert.equal(dl.plants, 285);
-  assert.deepEqual(dl.other, ['Torv (10 sekk)']);
+  assert.equal(dl.plants, 391);
+  assert.deepEqual(dl.other, ['Torv (10 sekk)', 'Salat Alzevir (1 pk à 5K)']);
   assert.deepEqual(d.courses.map((c) => c.title), ['Såkurs', 'Beskjæring']);
   assert.ok(d.days[3].items.some((e) => e.type === 'kurs' && e.signed_up === 8));
   assert.deepEqual(d.husk.map((x) => x.title), ['Klargjør stikkebrett']);

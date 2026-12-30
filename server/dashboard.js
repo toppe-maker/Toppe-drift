@@ -43,7 +43,8 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deli
     const delivRows = db.prepare(`SELECT * FROM deliveries WHERE (week = ? OR expected_date BETWEEN ? AND ?) ORDER BY expected_date, id`).all(w, mon, sun);
     const delivs = delivRows.map((d0) => {
       const d = deliveryOut(d0, true);
-      const isPlant = (l) => !l.unit || /^(stk|plante|planter|stikl)/i.test(l.unit);
+      // Planter: rc (rotede stiklinger), stk, planter, plugger. Frøpakker, sekker, kartonger o.l. regnes som «noe annet».
+      const isPlant = (l) => !l.unit || !/^(pk|pakke|pose|sekk|kg|g\b|gram|l\b|liter|krt|kartong|boks|pall|rull|fl|kanne|frø)/i.test(l.unit.trim());
       const exp = (l) => l.qty_packed ?? l.qty_ordered ?? l.qty_plan ?? 0;
       const plants = d.lines.filter(isPlant).reduce((a, l) => a + exp(l), 0);
       const other = d.lines.filter((l) => !isPlant(l)).map((l) => `${l.name}${exp(l) ? ` (${String(exp(l)).replace('.', ',')} ${l.unit || ''})` : ''}`.trim());
