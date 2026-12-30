@@ -370,12 +370,13 @@
       d.not_planned.length ? h('p', { class: 'small muted' }, `${t('wk_not_planned')}: ${d.not_planned.map(first).join(', ')}`) : null);
 
     // Dag for dag
-    const EV = { delivery: ['box', 'sky'], order: ['leaf', 'leaf'], maint: ['gear', 'pollen'], maint_due: ['gear', 'pollen'], task: ['check', 'ink'], absence: ['sun', 'sky'] };
+    const EV = { kurs: ['calendar', 'sky'], delivery: ['box', 'sky'], order: ['leaf', 'leaf'], maint: ['gear', 'pollen'], maint_due: ['gear', 'pollen'], task: ['check', 'ink'], absence: ['sun', 'sky'] };
     const evRow = (e) => {
       const [ic, tone] = EV[e.type] || ['check', 'ink'];
       const sub = [];
       if (e.type === 'absence') sub.push(`${t('abs_' + e.kind)} ${dd(e.from)}–${dd(e.to)}`, e.pending ? t('wk_pending') : null);
       if (e.who && e.who.length) sub.push(e.who.map(first).join(', '));
+      if (e.type === 'kurs') sub.push(e.time, e.capacity ? `${e.signed_up ?? 0}/${e.capacity} ${t('wk_signed')}` : null);
       if (e.overdue) sub.push(t('wk_overdue', { d: dd(e.due) }));
       const body = [h('span', { class: 'wk-ev-ico tone-' + tone }, icon(ic)),
         h('span', { class: 'wk-ev-text' }, h('span', { class: 'wk-ev-kind' }, t('ev_' + e.type)), h('span', { class: 'wk-ev-title' }, e.title),
@@ -404,9 +405,94 @@
         x.done.length ? h('p', { class: 'small' }, `${t('wk_training_done')}: ${x.done.map(first).join(', ')}`) : null,
         x.missing.length ? h('p', { class: 'small muted' }, `${t('wk_training_missing')}: ${x.missing.map(first).join(', ')}`) : null))) : null);
 
+    // Salatbestillinger
+    const qtyTxt = (l) => `${l.qty != null ? num(l.qty, 1) : '?'} ${l.unit || ''}`.trim();
+    const DS = (x) => x ? `${dn[(new Date(x + 'T12:00:00').getDay() + 6) % 7].toLowerCase()} ${dd(x)}` : '';
+    const salad = h('section', { class: 'card wk-salad' }, h('div', { class: 'spread' }, h('h2', null, t('wk_salad')), h('a', { href: '#/pakking', class: 'small' }, t('packing'))),
+      d.salad.length || d.standing.length ? h('div', { class: 'wk-olist' },
+        d.salad.map((o) => h('a', { href: o.link, class: 'wk-order' },
+          h('div', { class: 'wk-ohead' }, h('strong', null, o.name), h('span', { class: 'muted' }, DS(o.delivery_date)), h('span', { class: 'badge ' + (o.status === 'sendt' ? 'ok' : o.status === 'pakket' ? 'ok' : '') }, t('ost_' + o.status))),
+          h('ul', { class: 'wk-olines' }, o.lines.map((l) => h('li', null, h('span', { class: 'wk-q' }, qtyTxt(l)), h('span', null, l.name)))))),
+        d.standing.map((c) => h('div', { class: 'wk-order expected' },
+          h('div', { class: 'wk-ohead' }, h('strong', null, c.name), h('span', { class: 'badge warn' }, t('wk_standing_expected'))),
+          h('ul', { class: 'wk-olines' }, c.lines.map((l) => h('li', null, h('span', { class: 'wk-q' }, l.qty != null ? qtyTxt(l) : t('wk_qty_unknown')), h('span', null, l.name)))),
+          h('a', { href: `#/ordre/ny?kunde=${c.customer_id}`, class: 'btn secondary small' }, t('wk_make_order')))))
+        : h('p', { class: 'muted' }, t('wk_no_orders')));
+
+    // Oppgaver – fordeling
+    const staff = d.staff;
+    const meId = S.user.id;
+    const assignSel = (x) => {
+      const sel = h('select', { class: 'wk-assign', 'aria-label': t('wk_assign_to', { task: x.title }) }, h('option', { value: '' }, t('wk_unassigned')), staff.map((u) => h('option', { value: u.id }, first(u.name))));
+      sel.value = x.assignees.length === 1 && x.assignees[0].user_id ? String(x.assignees[0].user_id) : '';
+      if (x.assignees.length > 1) sel.prepend(h('option', { value: '__multi', selected: true }, x.assignees.map((a) => first(a.name)).join(', ')));
+      sel.addEventListener('change', async () => {
+        if (sel.value === '__multi') return;
+        try { await api('PATCH', `/api/tasks/${x.id}`, { user_ids: sel.value ? [Number(sel.value)] : [] }); toast(t('saved')); render(); }
+        catch (err) { toast(errText(err), true); }
+      });
+      return sel;
+    };
+    const taskRow = (x) => h('li', { class: 'wk-task' + (x.done ? ' done' : '') },
+      h('span', { class: 'wk-ev-ico tone-' + (x.type === 'task' ? 'ink' : 'pollen') }, icon(x.type === 'task' ? 'check' : 'gear')),
+      h('a', { href: x.link, class: 'wk-task-t' }, h('span', { class: 'wk-ev-title' }, x.title),
+        h('span', { class: 'wk-ev-sub' + (x.overdue ? ' late' : '') }, [x.date ? DS(x.date) : t('wk_during'), x.overdue ? t('wk_overdue', { d: dd(x.due) }) : null, x.vendor].filter(Boolean).join(' · '))),
+      x.done ? h('span', { class: 'badge ok' }, '✓') : (x.type !== 'maint_due' && isAdmin() ? assignSel(x) : h('span', { class: 'small muted' }, x.assignees.map((a) => first(a.name)).join(', ') || t('wk_unassigned'))));
+    const open = d.todo.filter((x) => !x.done);
+    const mine = open.filter((x) => x.assignees.some((a) => a.user_id === meId || (!a.user_id && a.name === S.user.name)));
+    const unassigned = open.filter((x) => !x.assignees.length);
+    const others = open.filter((x) => !mine.includes(x) && !unassigned.includes(x));
+    const doneN = d.todo.filter((x) => x.done).length;
+    const grp = (label, list, cls) => list.length ? h('div', { class: 'wk-tgroup ' + (cls || '') }, h('h3', null, label, h('span', { class: 'wk-tn' }, String(list.length))), h('ul', { class: 'wk-tasks' }, list.map(taskRow))) : null;
+    const tasksCard = h('section', { class: 'card wk-todo' }, h('div', { class: 'spread' }, h('h2', null, t('wk_tasks')),
+        isAdmin() ? h('a', { href: `#/plan/ny?week=${d.week}`, class: 'btn secondary small' }, '+ ', t('new_task')) : null),
+      open.length ? null : h('p', { class: 'muted' }, t('wk_no_tasks')),
+      grp(t('wk_mine'), mine, 'mine'), grp(t('wk_unassigned_h'), unassigned, 'free'), grp(t('wk_others'), others),
+      doneN ? h('p', { class: 'small muted' }, t('wk_done_n', { n: doneN })) : null);
+
+    // Kurs
+    const courseRow = (c) => h('li', { class: 'wk-course' }, h('span', { class: 'wk-cdate' }, h('strong', null, DS(c.date)), c.time ? h('span', null, c.time) : null),
+      h('span', { class: 'wk-ctitle' }, c.title, c.week !== d.week ? h('span', { class: 'badge' }, t('wk_next_week')) : null),
+      c.capacity ? h('span', { class: 'wk-cfill' }, h('span', { class: 'wk-tmeter' }, (() => { const e = h('span'); e.style.width = `${Math.min(100, ((c.signed_up || 0) / c.capacity) * 100)}%`; return e; })()),
+        h('span', { class: 'small' }, `${c.signed_up ?? 0}/${c.capacity}`)) : null);
+    const courses = h('section', { class: 'card wk-courses' }, h('h2', null, t('wk_courses')),
+      d.courses.length ? h('ul', { class: 'wk-clist' }, d.courses.map(courseRow)) : h('p', { class: 'muted' }, t('wk_no_courses')));
+
+    // Planter som leveres
+    const plants = h('section', { class: 'card wk-plants' }, h('div', { class: 'spread' }, h('h2', null, t('wk_plants')), h('a', { href: '#/mottak', class: 'small' }, t('goods_receipt'))),
+      d.deliveries.length ? [
+        h('div', { class: 'sow-total' }, h('strong', null, `${d.totals.plants.toLocaleString(LOC())} ${t('sow_plants')}`), d.totals.trays != null ? h('span', null, `${num(d.totals.trays, 1)} ${t('sow_trays_short')}`) : null),
+        h('ul', { class: 'wk-dlist' }, d.deliveries.map((x) => h('li', null, h('a', { href: x.link }, h('strong', null, x.title)),
+          h('span', { class: 'badge ' + (x.status === 'ventet' ? '' : x.status === 'avvik' ? 'bad' : 'ok') }, x.status === 'ventet' ? t('wk_coming') : t('wk_received')),
+          h('div', { class: 'small muted' }, [x.plants ? `${x.plants.toLocaleString(LOC())} ${t('sow_plants')}` : null, x.trays != null ? `${num(x.trays, 1)} ${t('sow_trays_short')}` : null,
+            x.expected_date ? DS(x.expected_date) : null].filter(Boolean).join(' · ')),
+          x.other.length ? h('div', { class: 'small' }, `${t('wk_also')}: ${x.other.join(', ')}${x.other_count > x.other.length ? ' …' : ''}`) : null)))]
+        : h('p', { class: 'muted' }, t('wk_no_deliveries')));
+
+    // Husk denne uka (planteplanen m.m.)
+    const huskList = h('ul', { class: 'wk-husk' }, d.husk.map((x) => h('li', null, h('span', { class: 'wk-hdot' }),
+      h('span', { class: 'wk-htext' }, h('strong', null, x.title), x.detail ? h('span', { class: 'small muted' }, x.detail) : null, x.source === 'planteplan' ? h('span', { class: 'small muted' }, t('wk_from_plan')) : null),
+      isMgr() ? (() => { const b = h('button', { class: 'ghost small', 'aria-label': t('remove') }, '✕'); b.addEventListener('click', async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/calendar/${x.id}`); render(); }); return b; })() : null)));
+    const huskIn = h('input', { type: 'text', placeholder: t('wk_husk_ph'), 'aria-label': t('wk_husk_add') });
+    const huskBtn = h('button', { class: 'secondary' }, t('add'));
+    huskBtn.addEventListener('click', busy(huskBtn, async () => { if (!huskIn.value.trim()) { huskIn.focus(); return; } await api('POST', '/api/calendar', { kind: 'husk', week: d.week, title: huskIn.value }); render(); }));
+    huskIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') huskBtn.click(); });
+    const husk = h('section', { class: 'card wk-huskcard' }, h('h2', null, t('wk_husk')),
+      d.husk.length ? huskList : h('p', { class: 'muted' }, t('wk_no_husk')),
+      isMgr() ? h('div', { class: 'row nowrap wk-hadd' }, huskIn, huskBtn) : null);
+
+    // Sådd forrige uke
+    const sow = h('section', { class: 'card wk-sow' }, h('div', { class: 'spread' }, h('h2', null, t('wk_sowed', { w: Number(d.sowing.week.slice(6)) })), h('a', { href: `#/saing?week=${d.sowing.week}`, class: 'small' }, t('sow_title'))),
+      d.sowing.rows.length ? [
+        h('div', { class: 'sow-total' }, h('strong', null, `${num(d.sowing.trays, 1)} ${t('sow_trays_short')}`), h('span', { class: 'muted' }, `${(d.sowing.trays * d.sowing.plants_per_tray).toLocaleString(LOC())} ${t('sow_plants')}`)),
+        h('div', { class: 'wk-chips' }, d.sowing.rows.map((r) => h('span', { class: 'wk-chip' }, r.variety, ' ', h('strong', null, num(r.trays, 1)))))]
+        : h('p', { class: 'muted' }, t('wk_no_sowing')));
+
     return layout('#/admin', nav,
       isThis ? null : h('p', null, h('a', { href: '#/uke', class: 'small' }, t('wk_this'))),
-      att, who, h('div', { class: 'wk-cols' }, agenda, training));
+      att,
+      h('div', { class: 'wk-board' }, salad, h('div', { class: 'wk-stack' }, plants, courses), who, tasksCard, husk, sow),
+      h('div', { class: 'wk-cols' }, agenda, training));
   }
 
   // ---------- Plukk ----------
@@ -1791,7 +1877,7 @@
   async function viewAdminKeys() {
     const keys = (await api('GET', '/api/api-keys')).keys;
     const name = h('input', { id: 'ak_name', placeholder: t('key_name_ph') });
-    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')), h('option', { value: 'translate' }, t('key_translate')));
+    const scope = h('select', { id: 'ak_scope' }, h('option', { value: 'deliveries' }, t('goods_receipt')), h('option', { value: 'orders' }, t('orders_packing')), h('option', { value: 'translate' }, t('key_translate')), h('option', { value: 'calendar' }, t('key_calendar')));
     const shown = h('div');
     const create = h('button', null, t('create_key'));
     create.addEventListener('click', busy(create, async () => {
@@ -1808,7 +1894,7 @@
       h('div', { class: 'card' }, keys.length ? h('ul', { class: 'list' }, keys.map((k) => {
         const rv = h('button', { class: 'ghost' }, t('revoke'));
         rv.addEventListener('click', busy(rv, async () => { if (!confirm(t('revoke_confirm'))) return; await api('DELETE', `/api/api-keys/${k.id}`); render(); }));
-        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : k.scope === 'translate' ? t('key_translate') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
+        return h('li', { class: 'spread' }, h('span', null, h('strong', null, k.name), ' ', h('span', { class: 'small muted' }, `${k.prefix}… · ${k.scope === 'orders' ? t('orders_packing') : k.scope === 'translate' ? t('key_translate') : k.scope === 'calendar' ? t('key_calendar') : t('goods_receipt')} · ${t('last_used')}: ${k.last_used_at ? fmtDT(k.last_used_at) : '–'}`)),
           k.revoked ? h('span', { class: 'badge' }, t('revoked')) : rv);
       })) : h('p', { class: 'muted' }, t('no_entries'))));
   }
@@ -1951,6 +2037,10 @@
     const note = h('input', { id: 'oe_n', value: o ? o.note || '' : '', placeholder: t('order_note_ph') });
     const ed = lineEditor(o ? o.lines.filter((l) => !l.extra).map((l) => ({ product_id: l.product_id, text: l.text, qty: l.qty_ordered })) : [], products);
     let source = o ? o.source : 'manuell'; let sourceText = '';
+    // Fra ukeoversikten: «Lag ordre» på en fast bestilling fyller ut kunden og den faste bestillingen.
+    const preK = !o && qs().get('kunde') ? act.find((x) => String(x.id) === qs().get('kunde')) : null;
+    if (preK) { cust.value = String(preK.id); if (preK.standing.length) { ed.set(preK.standing.map((l) => ({ ...l }))); source = 'fast'; } }
+    if (!o && qs().get('dato')) date.value = qs().get('dato');
     const standingBtn = h('button', { class: 'secondary', type: 'button' }, t('fill_standing'));
     standingBtn.addEventListener('click', () => {
       const c = act.find((x) => String(x.id) === cust.value);

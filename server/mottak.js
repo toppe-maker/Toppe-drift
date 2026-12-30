@@ -456,7 +456,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, file
     const name = str(ctx.body.name, 100);
     if (!name) throw bad('invalid_name');
     const token = 'tdk_' + crypto.randomBytes(24).toString('hex');
-    const scope = ['deliveries', 'orders', 'translate'].includes(ctx.body.scope) ? ctx.body.scope : 'deliveries';
+    const scope = ['deliveries', 'orders', 'translate', 'calendar'].includes(ctx.body.scope) ? ctx.body.scope : 'deliveries';
     db.prepare('INSERT INTO api_keys (name, prefix, token_hash, scope, created_by) VALUES (?,?,?,?,?)').run(name, token.slice(0, 10), hashToken(token), scope, ctx.user.id);
     audit(ctx.user, 'api_keys', null, 'create', null, { name });
     return { token }; // vises bare denne ene gangen
@@ -543,7 +543,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, file
     audit({ id: null }, 'deliveries', null, 'integration', null, { key: key.name, count: result.length });
     return { result };
   }, { auth: false });
-  return { keyFromHeaderScope };
+  return { keyFromHeaderScope, deliveryOut: out };
 }
 
 module.exports = { SCHEMA3, seed3, register, isoWeek, weekMonday, MOTTAK_TEMPLATE };

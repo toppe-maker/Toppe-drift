@@ -685,18 +685,19 @@ function createApp(db, opts = {}) {
   // ----- Fase 2 -----
   const f2 = require('./fase2')({ route, db, bad, HttpError, isManager, audit, today, csvEscape, calc,
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
-  const { keyFromHeaderScope } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2,
+  const { keyFromHeaderScope, deliveryOut } = require('./mottak').register({ route, db, bad, HttpError, isManager, audit, today, f2,
     filesDir: opts.filesDir || path.join(__dirname, '..', 'data', 'files') });
   require('./ordre').register({ route, db, bad, HttpError, isManager, audit, today, f2, keyFromHeaderScope });
   require('./oversett').register({ route, db, bad, HttpError, keyFromHeaderScope });
   require('./handbok').register({ route, db, bad, HttpError, audit, f2 });
   const { isoWeek, weekMonday } = require('./mottak');
+  require('./kalender').register({ route, db, bad, HttpError, isoWeek, keyFromHeaderScope, audit });
   const maintHooks = {};
   const planApi = require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks: maintHooks });
   require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });
   require('./sja').register({ route, db, bad, HttpError, audit, today, f2 });
   require('./saing').register({ route, db, bad, today, calc, isoWeek, weekMonday, audit, isManager });
-  require('./dashboard').register({ route, db, bad, today, calc, isoWeek, weekMonday, plan: planApi });
+  require('./dashboard').register({ route, db, bad, today, calc, isoWeek, weekMonday, plan: planApi, deliveryOut });
 
   // Ansatte med sluttdato som er passert deaktiveres automatisk (timer og historikk beholdes).
   let lastExpire = '';

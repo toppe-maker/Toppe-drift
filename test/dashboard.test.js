@@ -43,7 +43,7 @@ test('ukeoversikt: vakter, dag for dag, venter på deg og opplæring', async () 
   assert.equal(k.hours, 24);
   assert.deepEqual(d.per_day.slice(0, 4), [1, 1, 1, 0]);
   assert.ok(d.not_planned.includes('Ola Uten'));
-  assert.ok(d.days[1].items.some((e) => e.type === 'task' && e.title === 'Vaske benker' && e.who[0] === 'Kari Nord'));
+  assert.ok(d.todo.some((e) => e.type === 'task' && e.title === 'Vaske benker' && e.date === '2026-12-22' && e.assignees[0].name === 'Kari Nord'));
   assert.ok(d.days[2].items.some((e) => e.type === 'delivery'));
   assert.ok(d.attention.some((a) => a.key === 'absence' && a.count === 1));
   assert.ok(d.training.length >= 1);
@@ -51,6 +51,38 @@ test('ukeoversikt: vakter, dag for dag, venter på deg og opplæring', async () 
   const next = (await jorn('GET', `/api/dashboard?week=${d.next}`)).body;
   assert.ok(next.days[0].items.some((e) => e.type === 'absence' && e.pending));
   assert.equal((await jorn('GET', '/api/dashboard?week=x')).body.error, 'invalid_week');
+});
+
+test('ukeoversikt: salatordre og faste bestillinger, planteleveranser, kurs, husk og såing', async () => {
+  const jorn = await client('jorn@x.no');
+  db.prepare("INSERT INTO sale_products (name, unit) VALUES ('Kasse salatmix', 'kasse'), ('Salat Mini (Mirabelle)', 'stk')").run();
+  db.prepare("INSERT INTO customers (name, standing_json) VALUES ('Måkestad', '[{\"product_id\":1,\"qty\":30},{\"product_id\":2,\"qty\":null}]'), ('Troye', '[{\"product_id\":1,\"qty\":null}]')").run();
+  db.prepare("INSERT INTO orders (customer_id, delivery_date, status) VALUES (2, '2026-12-22', 'ny')").run();
+  db.prepare("INSERT INTO order_lines (order_id, product_id, qty_ordered) VALUES (1, 1, 4)").run();
+  db.prepare("INSERT INTO deliveries (title, supplier, week, expected_date, status) VALUES ('LOG 7', 'LOG', '2026-W52', '2026-12-21', 'ventet')").run();
+  const did = db.prepare("SELECT id FROM deliveries WHERE title = 'LOG 7'").get().id;
+  db.prepare("INSERT INTO delivery_lines (delivery_id, name, unit, qty_ordered) VALUES (?, 'Viola', 'stk', 285), (?, 'Torv', 'sekk', 10)").run(did, did);
+  db.prepare("INSERT INTO sowing (week, variety, trays) VALUES ('2026-W51', 'Danstar', 6), ('2026-W51', 'Mizuna', 1.5)").run();
+  const k = await jorn('POST', '/api/api-keys', { name: 'Kurs', scope: 'calendar' });
+  const integ = (b) => fetch(base + '/api/integration/calendar', { method: 'POST', headers: { authorization: 'Bearer ' + k.body.token, 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+  assert.deepEqual(await integ({ source: 'kurs', replace_source: true, items: [
+    { ext_key: 'KURS-A', kind: 'kurs', date: '2026-12-24', time: '18:00', title: 'Såkurs', signed_up: 8, capacity: 12 },
+    { ext_key: 'KURS-B', kind: 'kurs', date: '2026-12-31', title: 'Beskjæring', signed_up: 3, capacity: 10 }] }), { added: 2, updated: 0, removed: 0 });
+  await jorn('POST', '/api/calendar', { kind: 'husk', week: '2026-W52', title: 'Klargjør stikkebrett' });
+  const d = (await jorn('GET', '/api/dashboard')).body;
+  assert.equal(d.salad.length, 1);
+  assert.deepEqual(d.salad[0].lines[0], { name: 'Kasse salatmix', qty: 4, packed: null, unit: 'kasse' });
+  assert.deepEqual(d.standing.map((x) => x.name), ['Måkestad']);
+  assert.deepEqual(d.standing[0].lines.map((l) => [l.name, l.qty]), [['Kasse salatmix', 30], ['Salat Mini (Mirabelle)', null]]);
+  const dl = d.deliveries.find((x) => x.title === 'LOG 7');
+  assert.equal(dl.plants, 285);
+  assert.deepEqual(dl.other, ['Torv (10 sekk)']);
+  assert.deepEqual(d.courses.map((c) => c.title), ['Såkurs', 'Beskjæring']);
+  assert.ok(d.days[3].items.some((e) => e.type === 'kurs' && e.signed_up === 8));
+  assert.deepEqual(d.husk.map((x) => x.title), ['Klargjør stikkebrett']);
+  assert.equal(d.sowing.trays, 7.5);
+  // replace_source fjerner kurs som er tatt bort
+  assert.equal((await integ({ source: 'kurs', replace_source: true, items: [{ ext_key: 'KURS-A', kind: 'kurs', date: '2026-12-24', title: 'Såkurs', signed_up: 9, capacity: 12 }] })).removed, 1);
 });
 
 test('vakter fra ukemalen på helligdager flagges til leder avgjør dem; mine vakter framover', async () => {

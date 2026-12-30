@@ -10,6 +10,7 @@ const { SCHEMA6 } = require('./ordre');
 const { SCHEMA7 } = require('./vedlikehold');
 const { SCHEMA8 } = require('./sja');
 const { SCHEMA9 } = require('./saing');
+const { SCHEMA10 } = require('./kalender');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS companies (
@@ -243,6 +244,7 @@ function open(file) {
   db.exec(SCHEMA7);
   db.exec(SCHEMA8);
   db.exec(SCHEMA9);
+  db.exec(SCHEMA10);
   migrate(db);
   seedBase(db);
   seed2(db);
