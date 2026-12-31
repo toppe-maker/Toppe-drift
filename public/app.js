@@ -320,7 +320,7 @@
             fact(t('wk_salad'), String(d.salad.length + d.standing.length)),
             fact(t('wk_tasks'), `${openTasks.filter((x) => !x.assignees.length).length} / ${openTasks.length}`, null),
             fact(t('wk_plants'), d.totals.plants ? d.totals.plants.toLocaleString(LOC()) : '–'),
-            fact(t('wk_courses'), String(d.courses.filter((c) => c.week === d.week).length))),
+            fact(t('ev_kurs'), String(d.courses.filter((c) => c.week === d.week).length))),
           h('p', { class: 'small muted' }, t('wkh_tasks_hint')));
       })().catch(() => box.replaceChildren(h('div', { class: 'wkh-head' }, h('strong', null, t('wk_title')), h('span', { class: 'wkh-open' }, t('wkh_open'), ' ›'))));
       return box;
