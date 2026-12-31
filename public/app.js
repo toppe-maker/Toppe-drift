@@ -292,6 +292,15 @@
       h('div', { class: 'ticket-label' }, t('your_shift')), shiftBig,
       others.length ? h('p', { class: 'ticket-others' }, `${t('working_today')}: ${others.map((w) => w.name.split(' ')[0]).join(', ')}`) : null,
       clockCard);
+    // Daglig leder (admin) uten egen vakt i dag: vis hvem som jobber i dag i stedet for «din vakt»; innstempling ligger i en lukket boks.
+    const chief = isAdmin() && !(mine && !mine.off && mine.start) && !open.entry;
+    const todayCard = chief ? h('section', { class: 'ticket chief' },
+      h('div', { class: 'ticket-head' }, h('span', { class: 'ticket-date' }, longDate), h('a', { href: '#/plan', class: 'ticket-hours' }, t('wk_open_plan'))),
+      h('div', { class: 'ticket-label' }, t('working_today')),
+      others.length ? h('ul', { class: 'today-who' }, others.map((w) => h('li', null, h('span', null, w.name.split(' ')[0]),
+        h('span', { class: 'today-t' }, w.shift.absence ? t('abs_' + w.shift.absence) : `${w.shift.start.slice(0, 5)}–${w.shift.end.slice(0, 5)}`))))
+        : h('p', { class: 'ticket-others' }, t('nobody_today')),
+      h('details', { class: 'self-clock' }, h('summary', null, t('clock_self')), clockCard)) : null;
     const tasks = day ? day.tasks : [];
     const openT = tasks.filter((x) => !x.done_at);
     const own = h('input', { id: 'owntask', placeholder: t('own_task_ph'), 'aria-label': t('own_task_ph') });
@@ -327,7 +336,7 @@
     })() : null;
     return layout('#/',
       h('h1', { class: 'greet' }, `${t('hello')}, ${S.user.name.split(' ')[0]}`),
-      weekCard, ticket, taskBox,
+      weekCard, chief ? todayCard : ticket, taskBox,
       listGroup(t('shortcuts'), [
         isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
         { href: '#/mine-vakter', icon: 'clock', tone: 'leaf', label: t('my_shifts'), sub: t('my_shifts_short') },

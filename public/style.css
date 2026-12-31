@@ -628,3 +628,9 @@ select.wk-assign { width: auto; max-width: 9.5rem; min-height: 40px; padding: 6p
 .wkh-f strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .wkh-f.warn { background: var(--pollen-soft); } .wkh-f.frost strong { color: var(--sky); }
 .wkh p { margin: 4px 0 0; }
+/* Daglig leder på Hjem */
+.today-who { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
+.today-who li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(0, 0, 0, .12); }
+.today-t { font-variant-numeric: tabular-nums; font-weight: 600; }
+.self-clock { margin-top: 8px; }
+.self-clock summary { cursor: pointer; font-size: .9rem; padding: 6px 0; }
