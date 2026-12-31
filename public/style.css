@@ -617,3 +617,14 @@ select.wk-assign { width: auto; max-width: 9.5rem; min-height: 40px; padding: 6p
 .clim-rad { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .clim-rad span { color: var(--ink-2); }
 .wxf-days, .wxf-days * { text-transform: none; }
+
+/* Ukeoversikt på Hjem (leder) */
+.wkh { display: block; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--sky-soft); color: var(--ink); text-decoration: none; }
+.wkh-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.wkh-open { color: var(--sky); font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.wkh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.wkh-f { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .7); min-width: 0; }
+.wkh-f span { font-size: .72rem; color: var(--ink-2); line-height: 1.2; }
+.wkh-f strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.wkh-f.warn { background: var(--pollen-soft); } .wkh-f.frost strong { color: var(--sky); }
+.wkh p { margin: 4px 0 0; }

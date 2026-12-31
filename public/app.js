@@ -301,9 +301,33 @@
       h('div', { class: 'spread' }, h('h2', null, t('todays_tasks'), openT.length ? h('span', { class: 'count' }, openT.length) : null), h('a', { href: '#/plan', class: 'small' }, t('my_week'))),
       tasks.length ? h('ul', { class: 'list tasks' }, [...openT, ...tasks.filter((x) => x.done_at)].map((x) => taskRow(x, { time: true, fullDay: shiftHours(mine) || 7.5 }))) : h('p', { class: 'muted' }, t('no_tasks_today')),
       h('div', { class: 'row nowrap addrow' }, own, add));
+    // Leder: kort sammendrag av uka øverst, med lenke til hele ukeoversikten (lettere å finne på mobil).
+    const weekCard = isMgr() ? (() => {
+      const box = h('a', { href: '#/uke', class: 'wkh' }, h('div', { class: 'wkh-head' }, h('strong', null, t('wk_title')), h('span', { class: 'wkh-open' }, t('wkh_open'), ' ›')), h('p', { class: 'small muted' }, '…'));
+      (async () => {
+        const d = await api('GET', '/api/dashboard');
+        const fact = (label, val, cls) => h('div', { class: 'wkh-f' + (cls ? ' ' + cls : '') }, h('span', null, label), h('strong', null, val));
+        const wd = d.weather ? d.weather.days : [];
+        const cold = wd.filter((x) => x.night_min != null).sort((a, b) => a.night_min - b.night_min)[0];
+        const windy = wd.filter((x) => x.wind_max != null).sort((a, b) => b.wind_max - a.wind_max)[0];
+        const waiting = d.attention.reduce((a, x) => a + x.count, 0);
+        const openTasks = d.todo.filter((x) => !x.done);
+        box.replaceChildren(h('div', { class: 'wkh-head' }, h('strong', null, `${t('wk_title')} · ${t('week')} ${Number(d.week.slice(6))}`), h('span', { class: 'wkh-open' }, t('wkh_open'), ' ›')),
+          h('div', { class: 'wkh-grid' },
+            fact(t('wk_needs_you'), String(waiting), waiting ? 'warn' : ''),
+            cold ? fact(t('wx_coldest_night'), `${num(cold.night_min, 1)}°`, cold.night_min < 0 ? 'frost' : '') : null,
+            windy ? fact(t('wx_strongest_wind'), `${num(windy.wind_max, 0)} m/s`, windy.wind_max >= 10 ? 'warn' : '') : null,
+            fact(t('wk_salad'), String(d.salad.length + d.standing.length)),
+            fact(t('wk_tasks'), `${openTasks.filter((x) => !x.assignees.length).length} / ${openTasks.length}`, null),
+            fact(t('wk_plants'), d.totals.plants ? d.totals.plants.toLocaleString(LOC()) : '–'),
+            fact(t('wk_courses'), String(d.courses.filter((c) => c.week === d.week).length))),
+          h('p', { class: 'small muted' }, t('wkh_tasks_hint')));
+      })().catch(() => box.replaceChildren(h('div', { class: 'wkh-head' }, h('strong', null, t('wk_title')), h('span', { class: 'wkh-open' }, t('wkh_open'), ' ›'))));
+      return box;
+    })() : null;
     return layout('#/',
       h('h1', { class: 'greet' }, `${t('hello')}, ${S.user.name.split(' ')[0]}`),
-      ticket, taskBox,
+      weekCard, ticket, taskBox,
       listGroup(t('shortcuts'), [
         isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
         { href: '#/mine-vakter', icon: 'clock', tone: 'leaf', label: t('my_shifts'), sub: t('my_shifts_short') },
