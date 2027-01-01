@@ -2805,6 +2805,9 @@
   const wkNum = (w) => Number(w.slice(6));
 
   // Én oppgave som rad: avkrysning, tittel, tid-knapper for egne oppgaver.
+  // Google Oversetter for norsk tekst (vises bare når appen brukes på engelsk/ukrainsk)
+  function gtHref(text) { return `https://translate.google.com/?sl=no&tl=${S.lang === 'uk' ? 'uk' : 'en'}&op=translate&text=${encodeURIComponent(text)}`; }
+  function taskText(task) { return [task.title, task.notes].filter(Boolean).join('\n\n'); }
   function taskRow(task, opts = {}) {
     const mine = task.assignees.some((a) => a.user_id === S.user.id);
     const free = !task.assignees.length;
@@ -2825,6 +2828,7 @@
     const take = free && !done && !isMgr() ? (() => { const b = h('button', { type: 'button', class: 'chip' }, t('take_task')); b.addEventListener('click', busy(b, async () => { await api('POST', `/api/tasks/${task.id}/take`); render(); })); return b; })() : null;
     return h('li', { class: 'trow' + (done ? ' done' : '') }, h('div', { class: 'row nowrap' }, check,
       h('div', { class: 'grow' }, h('a', { href: `#/oppgave?id=${task.id}`, class: 'plain' }, h('strong', null, task.title)),
+        S.lang !== 'no' && !opts.noGt ? h('span', null, ' ', h('a', { href: gtHref(taskText(task)), target: '_blank', rel: 'noopener', class: 'gtlink', title: t('ann_google'), 'aria-label': t('ann_google') }, '🌐')) : null,
         task.handbook ? h('span', null, ' ', h('a', { href: task.handbook.kind === 'page' ? `#/handbok/side?id=${task.handbook.id}` : `#/handbok?id=${task.handbook.id}`, class: 'hblink', 'aria-label': t('handbook') }, icon('book'))) : null,
         h('div', { class: 'small muted' }, meta)),
       task.photo_ids && task.photo_ids.length ? h('a', { href: `#/oppgave?id=${task.id}`, class: 'tthumb', 'aria-label': t('photos') },
@@ -3081,8 +3085,9 @@
     }));
     return layout('#/plan', backLink(`#/plan?week=${wk}`, t('work_plan')),
       h('h1', null, task.title, task.done_at ? h('span', { class: 'badge ok' }, ' ✓') : null),
-      h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true })),
+      h('div', { class: 'card' }, h('ul', { class: 'list tasks' }, taskRow(task, { time: true, showDate: true, noGt: true })),
         task.notes ? h('p', { class: 'hbpage' }, task.notes) : null,
+        S.lang !== 'no' ? h('p', null, h('a', { class: 'btn secondary small', href: gtHref(taskText(task)), target: '_blank', rel: 'noopener' }, '🌐 ', t('ann_google'))) : null,
         task.series_id ? h('p', { class: 'small muted' }, t('repeating_task')) : null,
         task.maint_id ? h('p', null, h('a', { href: `#/vedlikehold/vis?id=${task.maint_id}` }, icon('gear'), ' ', t('open_maint'))) : null,
         h('p', null, h('a', { href: `#/sja/ny?task=${task.id}`, class: 'btn secondary small' }, icon('shield'), ' ', t('sja_make')))),

@@ -664,3 +664,4 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .hm-admin li { padding: 10px 0; border-top: 1px solid var(--line); }
 .hm-admin li:first-child { border-top: 0; }
 .hm-admin .wk-chips { margin-top: 6px; }
+.gtlink { text-decoration: none; font-size: .95em; padding: 0 .15em; }
