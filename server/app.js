@@ -699,7 +699,8 @@ function createApp(db, opts = {}) {
   require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });
   require('./sja').register({ route, db, bad, HttpError, audit, today, f2 });
   require('./saing').register({ route, db, bad, today, calc, isoWeek, weekMonday, audit, isManager });
-  require('./dashboard').register({ route, db, bad, today, calc, isoWeek, weekMonday, plan: planApi, deliveryOut, climate });
+  const hoursCheck = require('./timesjekk').register({ route, db, today, calc, plan: planApi });
+  require('./dashboard').register({ route, db, bad, today, calc, isoWeek, weekMonday, plan: planApi, deliveryOut, climate, hoursCheck });
 
   // Ansatte med sluttdato som er passert deaktiveres automatisk (timer og historikk beholdes).
   let lastExpire = '';

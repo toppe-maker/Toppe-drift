@@ -3,7 +3,7 @@
 const RE_W = /^\d{4}-W\d{2}$/;
 const { holidayName } = require('./holidays');
 
-function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deliveryOut, climate }) {
+function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deliveryOut, climate, hoursCheck }) {
   const parse = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
 
   route('GET', '/api/dashboard', async (ctx) => {
@@ -92,6 +92,7 @@ function register({ route, db, bad, today, calc, isoWeek, weekMonday, plan, deli
       ['mottak_avvik', n("SELECT COUNT(*) n FROM deliveries WHERE status = 'avvik'"), '#/mottak'],
       ['winter', n("SELECT COUNT(*) n FROM winter_items WHERE status = 'forslag'"), '#/vinter'],
       ['sja', n("SELECT COUNT(*) n FROM sja WHERE is_template = 0 AND status = 'utkast' AND date <= ?", t0), '#/sja'],
+      ['missing_hours', hoursCheck.count(14), '#/admin/mangler-timer'],
       ['holiday_shifts', hs.length, hs.length ? `#/plan?week=${hs[0].week}` : '#/plan'],
       ['overdue', maint.filter((m) => m.next_due < t0 && !(m.open_task_id && tasks.some((tk) => tk.id === m.open_task_id && tk.done_at))).length, '#/vedlikehold'],
     ].map(([key, count, link]) => ({ key, count, link })).filter((x) => x.count > 0);

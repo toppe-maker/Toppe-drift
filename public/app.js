@@ -336,7 +336,7 @@
     })() : null;
     return layout('#/',
       h('h1', { class: 'greet' }, `${t('hello')}, ${S.user.name.split(' ')[0]}`),
-      announcementsBox(), weekCard, chief ? todayCard : ticket, taskBox,
+      announcementsBox(), hoursReminder(), weekCard, chief ? todayCard : ticket, taskBox,
       listGroup(t('shortcuts'), [
         isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
         { href: '#/mine-vakter', icon: 'clock', tone: 'leaf', label: t('my_shifts'), sub: t('my_shifts_short') },
@@ -418,6 +418,46 @@
         msg, pub),
       h('section', { class: 'card' }, h('h2', null, t('ann_list')),
         d.announcements.length ? h('ul', { class: 'plain' }, d.announcements.map(item)) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
+
+  // ---------- Avsjekk av timeføring ----------
+  const shortDay = (x) => `${dayNames()[(new Date(x + 'T12:00:00').getDay() + 6) % 7].toLowerCase()} ${Number(x.slice(8, 10))}.${Number(x.slice(5, 7))}.`;
+  // Påminnelse på Hjem: dager med vakt i planen uten førte timer (siste 14 dager). Tydeligere fredag–søndag.
+  function hoursReminder() {
+    const box = h('div', { class: 'hm-wrap' });
+    (async () => {
+      const days = (await api('GET', '/api/hours-missing/me')).days;
+      if (!days.length) return;
+      const wd = new Date().getDay(); const weekend = wd === 5 || wd === 6 || wd === 0;
+      box.replaceChildren(h('section', { class: 'hm' + (weekend ? ' strong' : '') },
+        h('strong', null, weekend ? t('hm_weekend') : t('hm_title')),
+        h('p', { class: 'small' }, t('hm_text')),
+        h('ul', { class: 'hm-days' }, days.map((x) => {
+          const b = h('button', { class: 'secondary small' }, t('hm_log'));
+          b.addEventListener('click', () => entryDialog(null, render, { prefill: x }));
+          return h('li', null, h('span', null, h('strong', null, shortDay(x.date)), h('span', { class: 'muted' }, ` ${x.start.slice(0, 5)}–${x.end.slice(0, 5)}`)), b);
+        }))));
+    })().catch(() => {});
+    return box;
+  }
+
+  async function viewHoursMissing() {
+    const days = Number(qs().get('dager')) || 14;
+    const d = await api('GET', `/api/hours-missing?days=${days}`);
+    const sel = h('select', { id: 'hm_days', 'aria-label': t('hm_period') }, [7, 14, 31, 62].map((n) => h('option', { value: n }, t('hm_last_days', { n }))));
+    sel.value = String(days);
+    sel.addEventListener('change', () => go(`#/admin/mangler-timer?dager=${sel.value}`));
+    const total = d.users.reduce((a, u) => a + u.days.length, 0);
+    return layout('#/admin', backLink('#/admin', t('nav_admin')), h('h1', null, t('hm_admin_title')),
+      h('p', { class: 'muted' }, t('hm_admin_intro', { d: fmtD(d.from) })),
+      h('div', { class: 'row' }, sel),
+      h('section', { class: 'card' },
+        d.users.length ? [h('p', null, h('strong', null, t('hm_total', { n: total, p: d.users.length }))),
+          h('ul', { class: 'plain hm-admin' }, d.users.map((u) => h('li', null,
+            h('div', { class: 'spread' }, h('strong', null, u.name), h('span', { class: 'badge warn' }, String(u.days.length))),
+            h('div', { class: 'wk-chips' }, u.days.map((x) => h('span', { class: 'wk-chip' }, shortDay(x.date), ' ', h('span', { class: 'muted' }, `${x.start.slice(0, 5)}–${x.end.slice(0, 5)}`)))))))]
+          : h('p', { class: 'ok-text' }, t('hm_none'))),
+      h('p', { class: 'small muted' }, t('hm_admin_note')));
   }
 
   // ---------- Ukeoversikt (leder) ----------
@@ -729,9 +769,10 @@
   // ---------- Timer ----------
   function entryDialog(entry, onSaved, opts = {}) {
     const jobs = opts.allJobs ? S.meta.jobs.filter((j) => j.active) : myJobs();
-    const d = h('input', { type: 'date', id: 'edate', value: entry ? entry.start.slice(0, 10) : todayStr(), max: todayStr() });
-    const s = h('input', { type: 'time', id: 'estart', value: entry ? fmtT(entry.start) : '07:00' });
-    const e = h('input', { type: 'time', id: 'eend', value: entry && entry.end ? fmtT(entry.end) : '15:00' });
+    const pf = !entry && opts.prefill ? opts.prefill : null; // f.eks. fra påminnelsen: planlagt vakt som forslag
+    const d = h('input', { type: 'date', id: 'edate', value: entry ? entry.start.slice(0, 10) : pf ? pf.date : todayStr(), max: todayStr() });
+    const s = h('input', { type: 'time', id: 'estart', value: entry ? fmtT(entry.start) : pf ? pf.start.slice(0, 5) : '07:00' });
+    const e = h('input', { type: 'time', id: 'eend', value: entry && entry.end ? fmtT(entry.end) : pf ? pf.end.slice(0, 5) : '15:00' });
     const job = h('select', { id: 'ejob' }, jobs.map((j) => h('option', { value: j.id }, jobName(j))));
     if (entry) job.value = entry.job_id; else if (localStorage.getItem('lastJob')) job.value = localStorage.getItem('lastJob');
     const note = h('input', { type: 'text', id: 'enote', value: entry ? entry.note || '' : '', maxlength: 500 });
@@ -869,6 +910,7 @@
       h('a', { href: '#/admin/beskjeder', class: 'wk-entry ann-entry' }, icon('inbox'), h('span', null, h('strong', null, t('ann_admin_title')), h('small', null, t('ann_admin_sub'))), icon('chev', 'lg-chev')),
       h('a', { href: '#/uke', class: 'wk-entry' }, icon('calendar'), h('span', null, h('strong', null, t('wk_title')), h('small', null, t('wk_sub'))), icon('chev', 'lg-chev')),
       ...sec(t('nav_time'), [
+        ['#/admin/mangler-timer', t('hm_admin_title')],
         ['#/admin/godkjenning', t('admin_approve'), badge(c.pending_hours)],
         ['#/admin/fravaer', t('admin_absence'), badge(c.pending_absence)],
         ['#/admin/rapport', t('admin_report')],
@@ -3212,7 +3254,7 @@
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
     '/plan': viewPlan, '/mine-vakter': viewMyShifts, '/saing': viewSowing, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
-    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys, '/admin/beskjeder': viewAdminAnnouncements,
+    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys, '/admin/beskjeder': viewAdminAnnouncements, '/admin/mangler-timer': viewHoursMissing,
   };
 
   let renderSeq = 0;

@@ -652,3 +652,15 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .ann-admin .ann-head { justify-content: flex-start; }
 .ann-admin.ended .ann-text { color: var(--ink-2); }
 .ann-entry { background: var(--moss); } .ann-entry > .icon:first-child { color: var(--leaf-deep); }
+
+/* Påminnelse om timer */
+.hm-wrap:empty { display: none; }
+.hm { margin: 0 0 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); border-left: 5px solid var(--pollen-bg); }
+.hm.strong { background: var(--pollen-soft); }
+.hm p { margin: 4px 0 8px; }
+.hm-days { list-style: none; margin: 0; padding: 0; }
+.hm-days li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(0,0,0,.08); }
+.hm-days li:first-child { border-top: 0; }
+.hm-admin li { padding: 10px 0; border-top: 1px solid var(--line); }
+.hm-admin li:first-child { border-top: 0; }
+.hm-admin .wk-chips { margin-top: 6px; }
