@@ -634,3 +634,21 @@ select.wk-assign { width: auto; max-width: 9.5rem; min-height: 40px; padding: 6p
 .today-t { font-variant-numeric: tabular-nums; font-weight: 600; }
 .self-clock { margin-top: 8px; }
 .self-clock summary { cursor: pointer; font-size: .9rem; padding: 6px 0; }
+
+/* Beskjeder */
+.ann-wrap:empty { display: none; }
+.ann-wrap { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.ann { padding: 14px 16px; border-radius: var(--radius); background: var(--surface); border-left: 5px solid var(--leaf); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.ann.important { border-left-color: var(--pollen-bg); background: var(--pollen-soft); }
+.ann.read { opacity: .75; box-shadow: none; }
+.ann-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; justify-content: space-between; }
+.ann-text { margin: 8px 0; white-space: pre-wrap; font-size: 1.05rem; line-height: 1.45; }
+.ann-old summary { cursor: pointer; color: var(--ink-2); font-size: .9rem; padding: 4px 0; }
+.ann-old .ann { margin-top: 8px; }
+.ann-top { padding: 0 2px; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+.ann-admin { padding: 12px 0; border-top: 1px solid var(--line); }
+.ann-admin:first-child { border-top: 0; }
+.ann-admin .ann-head { justify-content: flex-start; }
+.ann-admin.ended .ann-text { color: var(--ink-2); }
+.ann-entry { background: var(--moss); } .ann-entry > .icon:first-child { color: var(--leaf-deep); }

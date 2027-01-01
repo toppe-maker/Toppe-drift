@@ -693,6 +693,7 @@ function createApp(db, opts = {}) {
   const { isoWeek, weekMonday } = require('./mottak');
   require('./kalender').register({ route, db, bad, HttpError, isoWeek, keyFromHeaderScope, audit });
   const climate = require('./klima').register({ route, db, bad, keyFromHeaderScope });
+  require('./beskjed').register({ route, db, bad, HttpError, today, keyFromHeaderScope, audit });
   const maintHooks = {};
   const planApi = require('./plan').register({ route, db, bad, HttpError, isManager, audit, today, calc, f2, isoWeek, weekMonday, hooks: maintHooks });
   require('./vedlikehold').register({ route, db, bad, HttpError, isManager, audit, today, f2, hooks: maintHooks });

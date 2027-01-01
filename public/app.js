@@ -336,7 +336,7 @@
     })() : null;
     return layout('#/',
       h('h1', { class: 'greet' }, `${t('hello')}, ${S.user.name.split(' ')[0]}`),
-      weekCard, chief ? todayCard : ticket, taskBox,
+      announcementsBox(), weekCard, chief ? todayCard : ticket, taskBox,
       listGroup(t('shortcuts'), [
         isMgr() ? { href: '#/uke', icon: 'calendar', tone: 'sky', label: t('wk_title'), sub: t('wk_sub') } : null,
         { href: '#/mine-vakter', icon: 'clock', tone: 'leaf', label: t('my_shifts'), sub: t('my_shifts_short') },
@@ -347,6 +347,78 @@
       ]));
   }
 
+
+  // ---------- Beskjeder ----------
+  // Øverst på Hjem: beskjeder fra leder på den ansattes språk, med «Lest». Mangler oversettelsen ennå, vises norsk + Google Oversetter.
+  function announcementText(a) {
+    const l = S.lang;
+    return (l === 'uk' && a.body_uk) || (l === 'en' && a.body_en) || a.body_no;
+  }
+  function announcementsBox() {
+    const box = h('div', { class: 'ann-wrap' });
+    (async () => {
+      const list = (await api('GET', '/api/announcements')).announcements;
+      if (!list.length && !isMgr()) return;
+      const unread = list.filter((a) => !a.read), read = list.filter((a) => a.read);
+      const card = (a) => {
+        const txt = announcementText(a);
+        const untranslated = S.lang !== 'no' && txt === a.body_no;
+        const gt = untranslated ? h('a', { class: 'small', href: `https://translate.google.com/?sl=no&tl=${S.lang === 'uk' ? 'uk' : 'en'}&op=translate&text=${encodeURIComponent(a.body_no)}`, target: '_blank', rel: 'noopener' }, t('ann_google')) : null;
+        const ok = a.read ? null : h('button', { class: 'secondary small' }, '✓ ', t('ann_read'));
+        if (ok) ok.addEventListener('click', busy(ok, async () => { await api('POST', `/api/announcements/${a.id}/read`); render(); }));
+        return h('article', { class: 'ann' + (a.important ? ' important' : '') + (a.read ? ' read' : '') },
+          h('div', { class: 'ann-head' }, h('strong', null, a.important ? '⚠ ' : '', t('ann_from', { name: (a.by_name || '').split(' ')[0] })), h('span', { class: 'small muted' }, fmtDT(a.created_at))),
+          h('p', { class: 'ann-text' }, txt),
+          untranslated ? h('p', { class: 'small muted' }, t('ann_tr_pending'), ' ', gt) : null,
+          ok);
+      };
+      box.replaceChildren(...[ // replaceChildren skriver null som tekst, så tomme deler filtreres bort
+        isMgr() ? h('div', { class: 'spread ann-top' }, h('span', { class: 'small muted' }, list.length ? t('ann_title') : t('ann_none_mgr')), h('a', { href: '#/admin/beskjeder', class: 'small' }, '+ ', t('ann_write'))) : null,
+        ...unread.map(card),
+        read.length ? h('details', { class: 'ann-old' }, h('summary', null, t('ann_earlier', { n: read.length })), ...read.map(card)) : null].filter(Boolean));
+    })().catch(() => {});
+    return box;
+  }
+
+  async function viewAdminAnnouncements() {
+    const d = await api('GET', '/api/announcements/all');
+    const inWeek = (() => { const x = new Date(); x.setDate(x.getDate() + 7); return x.toISOString().slice(0, 10); })();
+    const body = h('textarea', { id: 'an_body', rows: 5, placeholder: t('ann_ph') });
+    const comp = h('select', { id: 'an_comp' }, h('option', { value: 'all' }, t('ann_all')), h('option', { value: 'toppe' }, 'Toppe Gartneri'), h('option', { value: 'baergen' }, 'Bærgen'));
+    const exp = h('input', { id: 'an_exp', type: 'date', value: inWeek });
+    const imp = h('input', { id: 'an_imp', type: 'checkbox' });
+    const msg = h('div');
+    const pub = h('button', null, t('ann_publish'));
+    pub.addEventListener('click', busy(pub, async () => {
+      try { await api('POST', '/api/announcements', { body_no: body.value, company: comp.value, expires_on: exp.value || null, important: imp.checked }); toast(t('ann_published')); render(); }
+      catch (err) { msg.replaceChildren(h('div', { class: 'notice error' }, errText(err))); }
+    }));
+    const item = (a) => {
+      const end = h('button', { class: 'ghost small' }, a.active ? t('ann_stop') : t('ann_restart'));
+      end.addEventListener('click', busy(end, async () => { await api('PATCH', `/api/announcements/${a.id}`, { active: !a.active }); render(); }));
+      const del = h('button', { class: 'ghost small' }, t('delete'));
+      del.addEventListener('click', busy(del, async () => { if (!confirm(t('confirm_delete'))) return; await api('DELETE', `/api/announcements/${a.id}`); render(); }));
+      const total = a.read_by.length + a.not_read.length;
+      return h('li', { class: 'ann-admin' + (a.live ? '' : ' ended') },
+        h('div', { class: 'ann-head' }, h('span', { class: 'badge ' + (a.live ? 'ok' : '') }, a.live ? t('ann_live') : t('ann_ended')),
+          a.important ? h('span', { class: 'badge warn' }, t('ann_important')) : null,
+          h('span', { class: 'badge' + (a.translated ? ' ok' : '') }, a.translated ? t('ann_translated') : t('ann_tr_waiting')),
+          h('span', { class: 'small muted' }, `${fmtDT(a.created_at)}${a.expires_on ? ' · ' + t('ann_until', { d: fmtD(a.expires_on) }) : ''}${a.company !== 'all' ? ' · ' + (a.company === 'toppe' ? 'Toppe Gartneri' : 'Bærgen') : ''}`)),
+        h('p', { class: 'ann-text' }, a.body_no),
+        h('details', null, h('summary', null, t('ann_read_by', { a: a.read_by.length, b: total })),
+          a.read_by.length ? h('p', { class: 'small' }, `${t('ann_has_read')}: ${a.read_by.map((r) => r.name.split(' ')[0]).join(', ')}`) : null,
+          a.not_read.length ? h('p', { class: 'small muted' }, `${t('ann_not_read')}: ${a.not_read.map((n) => n.split(' ')[0]).join(', ')}`) : null),
+        h('div', { class: 'row' }, end, del));
+    };
+    return layout('#/admin', backLink('#/admin', t('nav_admin')), h('h1', null, t('ann_admin_title')),
+      h('section', { class: 'card' }, h('h2', null, t('ann_new')),
+        field('an_body', t('ann_text'), body, t('ann_text_hint')),
+        h('div', { class: 'grid2' }, field('an_comp', t('ann_to'), comp), field('an_exp', t('ann_show_until'), exp)),
+        h('label', { class: 'check', for: 'an_imp' }, imp, ' ', t('ann_important_label')),
+        msg, pub),
+      h('section', { class: 'card' }, h('h2', null, t('ann_list')),
+        d.announcements.length ? h('ul', { class: 'plain' }, d.announcements.map(item)) : h('p', { class: 'muted' }, t('no_entries'))));
+  }
 
   // ---------- Ukeoversikt (leder) ----------
   // Vaktkart (hvem jobber når), det som venter på godkjenning, dag for dag og opplæring.
@@ -794,6 +866,7 @@
     const badge = (n, cls) => (n ? h('span', { class: 'badge ' + (cls || 'warn') }, n) : null);
     const sec = (head, links) => [h('h2', null, head), h('div', { class: 'admin-menu' }, links.filter(Boolean).map(([href, label, b]) => h('a', { href }, h('span', null, label), h('span', { class: 'row' }, b || null, h('span', { 'aria-hidden': 'true' }, '›')))))];
     return layout('#/admin', h('h1', null, t('nav_admin')),
+      h('a', { href: '#/admin/beskjeder', class: 'wk-entry ann-entry' }, icon('inbox'), h('span', null, h('strong', null, t('ann_admin_title')), h('small', null, t('ann_admin_sub'))), icon('chev', 'lg-chev')),
       h('a', { href: '#/uke', class: 'wk-entry' }, icon('calendar'), h('span', null, h('strong', null, t('wk_title')), h('small', null, t('wk_sub'))), icon('chev', 'lg-chev')),
       ...sec(t('nav_time'), [
         ['#/admin/godkjenning', t('admin_approve'), badge(c.pending_hours)],
@@ -3139,7 +3212,7 @@
     '/handbok': viewHandbook, '/handbok/side': viewHandbookPage, '/handbok/rediger': viewHandbookEdit,
     '/plan': viewPlan, '/mine-vakter': viewMyShifts, '/saing': viewSowing, '/plan/ny': viewTaskEdit, '/plan/maler': viewTemplates, '/plan/ikke-utfort': viewOverdue, '/plan/dagslutt': viewDayEnd, '/oppgave': viewTask, '/vinter': viewWinter, '/vedlikehold': viewMaint, '/vedlikehold/vis': viewMaintItem, '/vedlikehold/ny': viewMaintEdit, '/sja': viewSjaList, '/sja/ny': viewSjaEdit, '/sja/vis': viewSja,
     '/pakking': viewPacking, '/ordre': viewOrder, '/ordre/ny': viewOrderEdit, '/admin/kunder': viewAdminCustomers, '/admin/varer': viewAdminSaleProducts,
-    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys,
+    '/mottak': viewMottak, '/mottak/vis': viewMottakItem, '/uke': viewWeek, '/gjodselplan': viewPlanShow, '/admin/nokler': viewAdminKeys, '/admin/beskjeder': viewAdminAnnouncements,
   };
 
   let renderSeq = 0;
