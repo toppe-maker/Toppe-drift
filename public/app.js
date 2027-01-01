@@ -363,14 +363,13 @@
       const card = (a) => {
         const txt = announcementText(a);
         const untranslated = S.lang !== 'no' && txt === a.body_no;
-        const gt = untranslated ? h('a', { class: 'small', href: `https://translate.google.com/?sl=no&tl=${S.lang === 'uk' ? 'uk' : 'en'}&op=translate&text=${encodeURIComponent(a.body_no)}`, target: '_blank', rel: 'noopener' }, t('ann_google')) : null;
+        const gt = untranslated ? h('a', { class: 'btn secondary small ann-gt', href: `https://translate.google.com/?sl=no&tl=${S.lang === 'uk' ? 'uk' : 'en'}&op=translate&text=${encodeURIComponent(a.body_no)}`, target: '_blank', rel: 'noopener' }, '🌐 ', t('ann_google')) : null;
         const ok = a.read ? null : h('button', { class: 'secondary small' }, '✓ ', t('ann_read'));
         if (ok) ok.addEventListener('click', busy(ok, async () => { await api('POST', `/api/announcements/${a.id}/read`); render(); }));
         return h('article', { class: 'ann' + (a.important ? ' important' : '') + (a.read ? ' read' : '') },
           h('div', { class: 'ann-head' }, h('strong', null, a.important ? '⚠ ' : '', t('ann_from', { name: (a.by_name || '').split(' ')[0] })), h('span', { class: 'small muted' }, fmtDT(a.created_at))),
           h('p', { class: 'ann-text' }, txt),
-          untranslated ? h('p', { class: 'small muted' }, t('ann_tr_pending'), ' ', gt) : null,
-          ok);
+          h('div', { class: 'row' }, ok, gt));
       };
       box.replaceChildren(...[ // replaceChildren skriver null som tekst, så tomme deler filtreres bort
         isMgr() ? h('div', { class: 'spread ann-top' }, h('span', { class: 'small muted' }, list.length ? t('ann_title') : t('ann_none_mgr')), h('a', { href: '#/admin/beskjeder', class: 'small' }, '+ ', t('ann_write'))) : null,
@@ -402,7 +401,7 @@
       return h('li', { class: 'ann-admin' + (a.live ? '' : ' ended') },
         h('div', { class: 'ann-head' }, h('span', { class: 'badge ' + (a.live ? 'ok' : '') }, a.live ? t('ann_live') : t('ann_ended')),
           a.important ? h('span', { class: 'badge warn' }, t('ann_important')) : null,
-          h('span', { class: 'badge' + (a.translated ? ' ok' : '') }, a.translated ? t('ann_translated') : t('ann_tr_waiting')),
+          a.translated ? h('span', { class: 'badge ok' }, t('ann_translated')) : null,
           h('span', { class: 'small muted' }, `${fmtDT(a.created_at)}${a.expires_on ? ' · ' + t('ann_until', { d: fmtD(a.expires_on) }) : ''}${a.company !== 'all' ? ' · ' + (a.company === 'toppe' ? 'Toppe Gartneri' : 'Bærgen') : ''}`)),
         h('p', { class: 'ann-text' }, a.body_no),
         h('details', null, h('summary', null, t('ann_read_by', { a: a.read_by.length, b: total })),
