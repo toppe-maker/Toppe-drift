@@ -210,7 +210,9 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
         // Fast dag i måneden / siste arbeidsdag: neste dato regnes ut (forrige arbeidsdag ved helg og helligdag).
         if (!RE_MRULE.test(String(mr))) throw bad('invalid_date');
         f.month_rule = String(mr);
-        f.next_due = m.month_rule === f.month_rule && m.next_due ? m.next_due : nextMonthly(f.month_rule, today());
+        const nd = g('next_due');
+        // Samme regel: behold datoen, men godta at admin flytter denne ene gangen.
+        f.next_due = m.month_rule === f.month_rule && m.next_due ? (RE_D.test(nd || '') && nd !== m.next_due ? nd : m.next_due) : nextMonthly(f.month_rule, today());
       } else {
         f.next_due = g('next_due');
         if (!RE_D.test(f.next_due || '')) throw bad('invalid_date');
@@ -219,7 +221,8 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
       f.yearly_md = g('yearly_md');
       if (!RE_MD.test(f.yearly_md || '')) throw bad('invalid_date');
       // Behold neste dato hvis datoen ikke er endret, ellers regn ut på nytt.
-      f.next_due = m.kind === 'yearly' && m.yearly_md === f.yearly_md && m.next_due ? m.next_due : nextYearly(f.yearly_md, today());
+      const nd = g('next_due');
+      f.next_due = m.kind === 'yearly' && m.yearly_md === f.yearly_md && m.next_due ? (RE_D.test(nd || '') && nd !== m.next_due ? nd : m.next_due) : nextYearly(f.yearly_md, today());
     } else if (kind === 'weather') {
       const rules = (Array.isArray(g('rules')) ? g('rules') : parse(m.rules_json)).slice(0, 3).map((r) => ({ kind: r.kind, temp: Number(r.temp), days: Math.round(Number(r.days) || 1) }));
       if (!rules.length || rules.some((r) => !['min_le', 'max_ge'].includes(r.kind) || !Number.isFinite(r.temp) || r.temp < -40 || r.temp > 45 || r.days < 1 || r.days > 7)) throw bad('invalid_rules');
@@ -257,6 +260,27 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
     if (m.kind === 'yearly') return nextYearly(m.yearly_md, m.next_due && m.next_due > doneDate ? m.next_due : doneDate, true);
     return m.next_due;
   };
+
+  // Neste dato er flyttet: flytt også oppgaven som allerede ligger i arbeidsplanen.
+  // Er den nye datoen så langt fram at oppgaven ikke skal vises ennå, fjernes den og legges inn igjen i tide.
+  function syncOpenTask(itemId, day = today()) {
+    const m = db.prepare('SELECT * FROM maint_items WHERE id = ?').get(itemId);
+    if (!m || !m.open_task_id || !m.next_due || !(m.kind === 'interval' || m.kind === 'yearly')) return;
+    const t = db.prepare('SELECT id, date, done_at FROM tasks WHERE id = ?').get(m.open_task_id);
+    if (!t || t.done_at) return;
+    const target = m.next_due < day ? day : m.next_due;
+    if (t.date === target) return;
+    if (addDays(m.next_due, -m.lead_days) > day) {
+      db.prepare('DELETE FROM tasks WHERE id = ? AND done_at IS NULL').run(t.id);
+      db.prepare('UPDATE maint_items SET open_task_id = NULL WHERE id = ?').run(m.id);
+    } else db.prepare('UPDATE tasks SET date = ?, week = NULL WHERE id = ?').run(target, t.id);
+  }
+  // Engangsretting: oppgaver som ble liggende på gammel dato etter at neste dato ble flyttet senere.
+  if (!setting('maint_task_sync_v1')) {
+    for (const r of db.prepare(`SELECT m.id FROM maint_items m JOIN tasks t ON t.id = m.open_task_id
+      WHERE m.active = 1 AND m.kind IN ('interval','yearly') AND t.done_at IS NULL AND t.date IS NOT NULL AND t.date < m.next_due`).all()) syncOpenTask(r.id);
+    setSetting('maint_task_sync_v1', '1');
+  }
 
   // Går gjennom alle aktive elementer: legger inn oppgaver som forfaller, og sjekker været.
   function tick(day = today(), forecast = weather()) {
@@ -358,6 +382,7 @@ function register({ route, db, bad, HttpError, isManager, audit, today, f2, hook
     db.prepare(`UPDATE maint_items SET ${COLS.map((c) => c + ' = ?').join(', ')}, photo_ids = ? WHERE id = ?`)
       .run(...COLS.map((c) => f[c]), JSON.stringify(ctx.body.photo_ids !== undefined ? photos(ctx.body.photo_ids) : parse(m.photo_ids)), m.id);
     if (f.kind !== 'weather' && m.weather_active) db.prepare('UPDATE maint_items SET weather_active = 0, weather_note = NULL WHERE id = ?').run(m.id);
+    if (f.next_due !== m.next_due || f.lead_days !== m.lead_days) syncOpenTask(m.id);
     tick();
     return { item: getItem(m.id) };
   }, { admin: true });

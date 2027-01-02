@@ -186,3 +186,31 @@ test('vedlikehold: fast dag i måneden og siste arbeidsdag, flyttes til forrige 
   assert.equal(c.next_due, '2027-12-24');
   assert.equal((await jorn('POST', '/api/maint', { title: 'x', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: '32' })).body.error, 'invalid_date');
 });
+
+test('flytter oppgaven i arbeidsplanen når neste dato endres', async () => {
+  clock = '2027-06-01T10:00';
+  const j = await client('jorn@x.no');
+  const r = await j('POST', '/api/maint', { title: 'Flyttetest', company: 'toppe', kind: 'interval', every_n: 3, every_unit: 'month', lead_days: 3, next_due: '2027-06-02' });
+  const id = r.body.item.id;
+  await j('POST', '/api/maint/tick', {}).catch(() => {});
+  let item = (await j('PATCH', `/api/maint/${id}`, { ...r.body.item, next_due: '2027-06-02' })).body.item;
+  let open = tasksFor(id).filter((t) => !t.done_at);
+  assert.equal(open.length, 1); assert.equal(open[0].date, '2027-06-02');
+  // Flytt to dager: oppgaven følger med
+  item = (await j('PATCH', `/api/maint/${id}`, { ...item, next_due: '2027-06-04' })).body.item;
+  open = tasksFor(id).filter((t) => !t.done_at);
+  assert.equal(open.length, 1); assert.equal(open[0].date, '2027-06-04');
+  // Flytt langt fram: oppgaven fjernes til den skal vises igjen
+  item = (await j('PATCH', `/api/maint/${id}`, { ...item, next_due: '2027-07-01' })).body.item;
+  assert.equal(tasksFor(id).filter((t) => !t.done_at).length, 0);
+  assert.equal(item.next_due, '2027-07-01');
+});
+
+test('fast dag i måneden kan flyttes én gang', async () => {
+  clock = '2027-06-01T10:00';
+  const j = await client('jorn@x.no');
+  const r = await j('POST', '/api/maint', { title: 'Lønntest', company: 'toppe', kind: 'interval', every_n: 1, every_unit: 'month', month_rule: 'last', lead_days: 2 });
+  assert.equal(r.body.item.next_due, '2027-06-30');
+  const u = await j('PATCH', `/api/maint/${r.body.item.id}`, { ...r.body.item, next_due: '2027-06-29' });
+  assert.equal(u.body.item.next_due, '2027-06-29');
+});
